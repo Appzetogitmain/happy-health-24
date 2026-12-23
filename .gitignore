@@ -1,0 +1,29 @@
+# Packages and build output
+node_modules/
+build/
+.gradle/
+.cxx/
+.kotlin/
+*.apk
+*.aab
+*.jsbundle
+user apk/release/
+# Made by "npm run pack" for App Builder, from shared/
+user apk/shared-copy/
+
+# Secrets: back these up, never commit them
+*.keystore
+!debug.keystore
+*.jks
+keystore.properties
+local.properties
+.env
+.env.*
+
+# Editors and systems
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.log
+__pycache__/
