@@ -5,9 +5,10 @@ Healthcare marketplace for Globalize Healthcare Pvt. Ltd., Vadodara. Patients bo
 | Folder | What it is | State |
 |---|---|---|
 | `user apk/` | User app, React Native (Android, iOS) | All 21 SOW modules on sample data. See `user apk/README.md` |
+| `user apk expo/` | The same User app on Expo (SDK 58) | Converted. Tests and Android bundle pass; not yet tried on a phone. See `user apk expo/README.md` |
 | `shared/` | Theme, components, images and translations used by every app | In use |
-| `vendor apk/` | Partner app | Not started |
-| `rider apk/` | Rider app | Not started |
+| `apps/partner/` | Partner app (Expo) | Release 1 screens on sample data. See `apps/README.md` |
+| `apps/rider/` | Rider app (Expo) | Release 1 screens on sample data. See `apps/README.md` |
 | `frontend/` | Web portals and admin panel | Not started |
 | `backend/` | Express and MongoDB API | Not started |
 | `docs/` | SOWs, project context, screen map, client questions, design files | |

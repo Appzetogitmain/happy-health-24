@@ -1,0 +1,100 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/*
+ * Design tokens mirrored from shared/theme.ts (client palette, 22 Dec 2026).
+ * Keep Trust Blue as primary, Coral with Deep Slate text, and Red for SOS only.
+ */
+:root {
+  --hh-primary: #176b87;
+  --hh-deep: #176b87;
+  --hh-on-deep: #d7eaf1;
+  --hh-aqua: #55b8b0;
+  --hh-accent: #ff806f;
+  --hh-on-accent: #263746;
+  --hh-highlight: #f2b65d;
+  --hh-red: #c62828;
+  --hh-green: #0a7a43;
+
+  --hh-ink: #263746;
+  --hh-sub: #5a6a79;
+  --hh-link: #176b87;
+  --hh-good: #0a7a43;
+  --hh-bad: #c62828;
+  --hh-amber: #8a5300;
+
+  --hh-surface: #ffffff;
+  --hh-bg: #f5f8fa;
+  --hh-tint: #e4f3f2;
+  --hh-tint-line: #a9dad5;
+  --hh-line: #e1e8ee;
+  --hh-green-tint: #e3f4ea;
+  --hh-amber-tint: #fdf0da;
+  --hh-red-tint: #fdecec;
+  --hh-accent-tint: #ffece9;
+}
+
+.dark {
+  --hh-primary: #1c7d9c;
+  --hh-deep: #145a72;
+  --hh-on-deep: #cfe5ee;
+  --hh-aqua: #5cc4bb;
+  --hh-accent: #ff8e7f;
+  --hh-on-accent: #263746;
+  --hh-highlight: #f2b65d;
+
+  --hh-ink: #e8eef3;
+  --hh-sub: #a3b2bf;
+  --hh-link: #7fcbe3;
+  --hh-good: #63d193;
+  --hh-bad: #ff9088;
+  --hh-amber: #f4c36e;
+
+  --hh-surface: #16232b;
+  --hh-bg: #0d161c;
+  --hh-tint: #163a40;
+  --hh-tint-line: #285a60;
+  --hh-line: #263743;
+  --hh-green-tint: #113728;
+  --hh-amber-tint: #3a2c14;
+  --hh-red-tint: #431f1f;
+  --hh-accent-tint: #40241f;
+}
+
+@theme inline {
+  --color-hh-primary: var(--hh-primary);
+  --color-hh-deep: var(--hh-deep);
+  --color-hh-on-deep: var(--hh-on-deep);
+  --color-hh-aqua: var(--hh-aqua);
+  --color-hh-accent: var(--hh-accent);
+  --color-hh-on-accent: var(--hh-on-accent);
+  --color-hh-highlight: var(--hh-highlight);
+  --color-hh-red: var(--hh-red);
+  --color-hh-green: var(--hh-green);
+  --color-hh-ink: var(--hh-ink);
+  --color-hh-sub: var(--hh-sub);
+  --color-hh-link: var(--hh-link);
+  --color-hh-good: var(--hh-good);
+  --color-hh-bad: var(--hh-bad);
+  --color-hh-amber: var(--hh-amber);
+  --color-hh-surface: var(--hh-surface);
+  --color-hh-bg: var(--hh-bg);
+  --color-hh-tint: var(--hh-tint);
+  --color-hh-tint-line: var(--hh-tint-line);
+  --color-hh-line: var(--hh-line);
+  --color-hh-green-tint: var(--hh-green-tint);
+  --color-hh-amber-tint: var(--hh-amber-tint);
+  --color-hh-red-tint: var(--hh-red-tint);
+  --color-hh-accent-tint: var(--hh-accent-tint);
+
+  --font-sans: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+}
+
+html,
+body {
+  background-color: var(--hh-bg);
+  color: var(--hh-ink);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}

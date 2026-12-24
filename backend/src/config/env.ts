@@ -1,0 +1,34 @@
+import 'dotenv/config';
+import { z } from 'zod';
+
+const envSchema = z.object({
+  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+  PORT: z.coerce.number().int().positive().default(5000),
+  MONGODB_URI: z
+    .string()
+    .min(1, 'MONGODB_URI is required')
+    .default('mongodb://127.0.0.1:27017/happyhealth24'),
+  CORS_ORIGIN: z.string().default('http://localhost:5173'),
+  WEB_LIVE_TRACKING_ENABLED: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform(value => value === 'true'),
+  JWT_SECRET: z.string().optional(),
+  HEALTH_DATA_ENCRYPTION_KEY: z.string().optional(),
+});
+
+const parsed = envSchema.safeParse(process.env);
+
+if (!parsed.success) {
+  console.error('Invalid environment configuration:', z.flattenError(parsed.error).fieldErrors);
+  process.exit(1);
+}
+
+const data = parsed.data;
+
+export const env = {
+  ...data,
+  corsOrigins: data.CORS_ORIGIN.split(',')
+    .map(origin => origin.trim())
+    .filter(Boolean),
+};

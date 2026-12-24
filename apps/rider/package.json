@@ -1,0 +1,45 @@
+{
+  "name": "happyhealth24-rider",
+  "version": "0.1.0",
+  "private": true,
+  "main": "expo-router/entry",
+  "scripts": {
+    "start": "expo start",
+    "android": "expo start --android",
+    "ios": "expo start --ios",
+    "test": "jest",
+    "typecheck": "tsc --noEmit",
+    "check": "npm run typecheck && npm test"
+  },
+  "dependencies": {
+    "@react-native-async-storage/async-storage": "2.2.0",
+    "expo": "~58.1.5",
+    "expo-constants": "~58.0.16",
+    "expo-font": "~58.0.12",
+    "expo-image-picker": "~58.0.10",
+    "expo-linking": "~58.0.18",
+    "expo-router": "~58.1.2",
+    "expo-splash-screen": "~58.0.16",
+    "expo-system-ui": "~58.0.7",
+    "i18next": "^26.5.12",
+    "lucide-react-native": "^1.96.0",
+    "react": "19.3.0",
+    "react-i18next": "^17.1.9",
+    "react-native": "0.88.2",
+    "react-native-safe-area-context": "~5.11.1",
+    "react-native-screens": "~4.31.0",
+    "react-native-svg": "15.16.0",
+    "react-dom": "19.3.0"
+  },
+  "devDependencies": {
+    "@testing-library/react-native": "^14.0.0",
+    "test-renderer": "^1.0.0",
+    "@types/jest": "30",
+    "@types/react": "~19.3.0",
+    "babel-preset-expo": "~58.0.0",
+    "jest": "~30.5.2",
+    "jest-expo": "~58.0.18",
+    "react-test-renderer": "19.3.0",
+    "typescript": "~6.0.3"
+  }
+}

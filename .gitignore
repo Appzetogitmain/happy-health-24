@@ -1,6 +1,7 @@
 # Packages and build output
 node_modules/
 build/
+dist/
 .gradle/
 .cxx/
 .kotlin/
@@ -19,6 +20,7 @@ keystore.properties
 local.properties
 .env
 .env.*
+!.env.example
 
 # Editors and systems
 .DS_Store
@@ -27,3 +29,7 @@ Thumbs.db
 .vscode/
 *.log
 __pycache__/
+
+# Generated
+*.tsbuildinfo
+.expo/
