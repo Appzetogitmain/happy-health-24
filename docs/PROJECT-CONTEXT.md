@@ -10,9 +10,9 @@ A healthcare marketplace for India. Patients find, book and pay for doctors, med
 
 | Product | Folder | Users | Scope document |
 |---|---|---|---|
-| User app | `user apk` | Patients and families | User SOW v2.0, 21 modules |
-| Partner app | `vendor apk` | 17 provider categories | Partner SOW, 20 modules |
-| Rider app | `rider apk` | Delivery riders, phlebotomists, home staff, drivers | Rider SOW, 13 modules |
+| User app | `apps/user` | Patients and families | User SOW v2.0, 21 modules |
+| Partner app | `apps/partner` | 17 provider categories | Partner SOW, 20 modules |
+| Rider app | `apps/rider` | Delivery riders, phlebotomists, home staff, drivers | Rider SOW, 13 modules |
 | Web app | `frontend` | User, partner and rider portals; NRI users | Web SOW, 1 page |
 | Admin panel | `frontend` | Client staff | [ADMIN-PANEL-SCOPE.md](ADMIN-PANEL-SCOPE.md) (our draft) |
 | Backend | `backend` | All of the above | Implied by all SOWs |
@@ -21,7 +21,7 @@ A healthcare marketplace for India. Patients find, book and pay for doctors, med
 
 | # | Topic | Decision (18 Dec 2026) |
 |---|---|---|
-| 1 | Mobile | React Native CLI with TypeScript, same process as TailCircle and Driver Finder |
+| 1 | Mobile | Expo (SDK 58) with TypeScript, since 24 Dec 2026. Was React Native CLI |
 | 2 | Backend | Node, Express, MongoDB |
 | 3 | Release 1 | Core platform plus Doctors, Pharmacy, Lab, Ambulance |
 | 4 | Admin panel | We draft the scope; the client approves it before we build |
@@ -65,7 +65,7 @@ The 17 categories run on seven engines. A category is admin configuration (field
 
 ## 5. Technology
 
-- **Apps:** React Native CLI 0.87.1, React Navigation 7, react-native-svg, lucide, AsyncStorage 2.2, i18next, Socket.IO client, Firebase messaging. Re-check versions when scaffolding.
+- **Apps:** Expo SDK 58 (React Native 0.88), React Navigation 7 in the User app, Expo Router in Partner and Rider, react-native-svg, lucide, AsyncStorage 2.2, i18next, Socket.IO client, Firebase messaging. Re-check versions when scaffolding.
 - **Web and admin:** Vite, React 19, Tailwind 4, React Router 7.
 - **Backend:** Express, Mongoose, Zod, Socket.IO with Redis, JWT, Razorpay, Firebase Admin.
 - **Process:** `E:\Appzeto Projects\scrapto\docs\NATIVE-APP-PLAYBOOK.md`.
@@ -111,6 +111,6 @@ Take patterns and selected files, not whole folders.
 
 1. Documents (done as drafts)
 2. Design canvas: all release 1 screens designed (version 3), waiting for approval: https://claude.ai/artifact/5n3JeHfjcwc4947smcgYbA
-3. UI build on sample data: User app 0.1.0 covers all 21 User SOW modules on sample data (19 Dec 2026, user decided to build the 11 later modules now, without separate designs) (`user apk/README.md`); tested by automated checks and on one Android 14 phone (dark mode, 18 Dec 2026). Not yet tested on a phone: light splash, large text, Hindi and Gujarati Home, photo picker, iPhone
+3. UI build on sample data: User app 0.1.0 covers all 21 User SOW modules on sample data (19 Dec 2026, user decided to build the 11 later modules now, without separate designs) (`apps/user/README.md`); tested by automated checks and on one Android 14 phone (dark mode, 18 Dec 2026). Not yet tested on a phone: light splash, large text, Hindi and Gujarati Home, photo picker, iPhone
 4. Backend and integration
 5. Test, release, then the remaining categories

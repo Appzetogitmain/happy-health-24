@@ -1,5 +1,0 @@
-<resources>
-    <color name="icon_background">#FFFFFF</color>
-    <!-- Matches the first frame of the splash video, so there is no flash. -->
-    <color name="launch_background">#FFFFFF</color>
-</resources>

@@ -249,8 +249,8 @@ Each portal loads only when opened.
 
 | Now | Becomes |
 |---|---|
-| `user apk expo/` | `apps/user` |
-| `user apk/` | Removed, after the signing key is backed up and moved |
+| `user apk expo/` | `apps/user` (done) |
+| `user apk/` | Removed (done) |
 | `shared/` | `packages/ui-native`, `design-tokens`, `i18n` |
 | `frontend/` | `apps/web` (admin page moves to `apps/admin`) |
 | `backend/` | `apps/api` |

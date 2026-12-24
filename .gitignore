@@ -8,15 +8,19 @@ dist/
 *.apk
 *.aab
 *.jsbundle
-user apk/release/
+release/
 # Made by "npm run pack" for App Builder, from shared/
-user apk/shared-copy/
+shared-copy/
+# Expo makes these on build
+apps/*/android/
+apps/*/ios/
 
 # Secrets: back these up, never commit them
 *.keystore
 !debug.keystore
 *.jks
 keystore.properties
+credentials/
 local.properties
 .env
 .env.*
@@ -29,6 +33,10 @@ Thumbs.db
 .vscode/
 *.log
 __pycache__/
+
+# Kept outside the code repository
+docs/*.pdf
+docs/design/canvas-source/
 
 # Generated
 *.tsbuildinfo
