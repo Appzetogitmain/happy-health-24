@@ -97,6 +97,7 @@ export function Wallet() {
   const holdLines = allLines.filter(l => !!l.b.disputed);
   const batches = state.payoutBatches ?? [];
   const codBalance = state.codFeeBalance ?? 0;
+  const [confirmPay, setConfirmPay] = useState(false);
   const plan = PARTNER_PLANS.find(p => p.id === (state.plan ?? 'commission'));
 
   const sumNet = (items: typeof allLines) => items.reduce((t, l) => t + l.s.net, 0);
@@ -172,7 +173,7 @@ export function Wallet() {
                     {inr(sumNet(holdLines))}
                   </T>
                   <T size={10.5} color={colors.onDeep} numberOfLines={1}>
-                    {tx('On hold (disputes)')}
+                    {tx('On hold')}
                   </T>
                 </View>
                 <View style={styles.statBox}>
@@ -212,13 +213,21 @@ export function Wallet() {
                 <Button
                   small
                   kind="outline"
-                  title={tx('Pay')}
+                  title={confirmPay ? tx('Cancel') : tx('Pay')}
+                  onPress={() => setConfirmPay(!confirmPay)}
+                />
+              </Row>
+              {confirmPay ? (
+                <Button
+                  small
+                  title={tx('Confirm payment of {{amount}}', { amount: inr(codBalance) })}
                   onPress={() => {
+                    setConfirmPay(false);
                     set(() => ({ codFeeBalance: 0 }));
                     notify(tx('Demo build: COD fee balance marked paid'));
                   }}
                 />
-              </Row>
+              ) : null}
             </Section>
           ) : null}
 
@@ -368,7 +377,7 @@ const styles = themed(() => ({
     flex: 1,
     borderRadius: md3Shape.medium,
     borderCurve: 'continuous',
-    backgroundColor: 'rgba(255,255,255,0.14)',
+    backgroundColor: 'rgba(0,0,0,0.2)',
     paddingHorizontal: md3Space.sm,
     paddingVertical: md3Space.xs,
     gap: 2,

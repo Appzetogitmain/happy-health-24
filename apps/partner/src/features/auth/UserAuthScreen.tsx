@@ -240,6 +240,8 @@ export function UserAuthScreen() {
           }
         : {
             verified: true,
+            // The code went to the owner's number, so this is the owner.
+            role: 'owner',
             // Only empty here while the checks are off.
             phone: now.phone ?? (phone || SAMPLE_PARTNER.phone),
             business: now.business ?? sample,

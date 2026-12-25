@@ -60,6 +60,8 @@ export type Booking = {
   waitingCharge?: number;
   tollCharge?: number;
   fareReason?: string;
+  /** Fare before the first change, for comparing raises. */
+  estimatedFare?: number;
 };
 
 const prescription: Step = { kind: 'write', title: 'Prescription and advice' };
