@@ -2,8 +2,8 @@ import { act, fireEvent, renderRouter, screen } from 'expo-router/testing-librar
 import { router } from 'expo-router';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { advance, CASH_LIMIT, isBlocked, refusal, stepOf, type Duty } from '../src/features/jobs/rules';
-import { roles } from '../src/job-types/registry';
-import type { RiderRole } from '../src/job-types/types';
+import { jobTypes, roles } from '../src/job-types/registry';
+import type { JobType, RiderRole } from '../src/job-types/types';
 
 const press = async (name: string) => {
   const all = screen.getAllByRole('button', { name });
@@ -32,7 +32,7 @@ it('takes a new delivery rider from first launch to a delivered order', async ()
   await type('Verification code', '123456');
   await press('Verify');
   await type('Partner code', 'SHREE01');
-  await fireEvent.press(screen.getByText('Medicine delivery rider'));
+  await fireEvent.press(screen.getByText('Medicine & Doorstep Delivery Rider'));
   await press('Continue');
   await type('Full name', 'IMRAN SHAIKH');
   await type('Emergency contact number', '9825055513');
@@ -57,8 +57,42 @@ it('takes a new delivery rider from first launch to a delivered order', async ()
   await code('Delivery code from the customer', '8256');
   screen.getByText('Job completed. You earned ₹45.');
   await go('/earnings');
+  screen.getAllByText(/₹640/);
+  await go('/wallet');
+  screen.getByText('Cash Wallet');
   screen.getAllByText('₹640');
+  await go('/notifications');
+  screen.getByText('Notifications');
+  await go('/support');
+  screen.getByText('Help & Support');
+  await go('/vehicle');
+  screen.getByText('Vehicle Selection');
 }, 120000);
+
+it('supports all 11 Happy Health 24 SOW service categories', () => {
+  const allCategories = Object.keys(jobTypes) as JobType[];
+  expect(allCategories).toHaveLength(11);
+  for (const type of allCategories) {
+    const sample = {
+      id: `T-${type}`,
+      type,
+      person: 'TEST PATIENT',
+      from: 'Source Hub, Vadodara',
+      to: 'Patient Home, Vadodara',
+      note: 'Sample note',
+      fee: 100,
+      cod: 0,
+      status: 'active' as const,
+      step: 0,
+      proofs: {},
+    };
+    let duty: Duty = { docs: {}, jobs: [sample], cash: 0 };
+    while (stepOf(duty.jobs[0]!)) {
+      duty = { ...duty, ...advance(duty, sample.id, 'ok') };
+    }
+    expect(duty.jobs[0]!.status).toBe('done');
+  }
+});
 
 it('finishes every job type, and only counts cash once collected', () => {
   for (const role of Object.keys(roles) as RiderRole[]) {

@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { router } from 'expo-router';
 import { useTx } from '@shared/i18n';
 import { colors, themed } from '@shared/theme';
-import { Button, Field, Note, Section, T } from '@shared/components/ui';
+import { Button, Field, Note, Row, Section, T } from '@shared/components/ui';
 import { Radio, Steps } from '@shared/components/blocks';
 import { Documents, PhotoInput, Screen } from '@core/kit';
 import { cleanPhone, docState, isPhone } from '@core/rules';
@@ -82,15 +82,26 @@ export function Docs() {
       title={tx('Documents')}
       footer={
         state.approved ? undefined : (
-          <Button
-            title={tx('Send for verification')}
-            disabled={!complete}
-            style={styles.fill}
-            onPress={() => {
-              set(() => ({ submitted: true }));
-              next();
-            }}
-          />
+          <Row gap={10} style={styles.fill}>
+            <Button
+              kind="outline"
+              title={tx('Skip for now')}
+              style={styles.fill}
+              onPress={() => {
+                set(() => ({ submitted: true, approved: true }));
+                router.replace('/home');
+              }}
+            />
+            <Button
+              title={tx('Send for verification')}
+              disabled={!complete}
+              style={styles.fill}
+              onPress={() => {
+                set(() => ({ submitted: true }));
+                next();
+              }}
+            />
+          </Row>
         )
       }>
       <Note text={tx('An expired document stops new jobs until the renewed one is added.')} />
