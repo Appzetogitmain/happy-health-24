@@ -1,4 +1,5 @@
 import { BrowserRouter, Route, Routes } from 'react-router-dom';
+import { AdminRoutes } from './admin/AdminRoutes';
 import { Layout } from './components/Layout';
 import { HomePage } from './pages/HomePage';
 import { NotFoundPage } from './pages/NotFoundPage';
@@ -8,6 +9,7 @@ export default function App() {
   return (
     <BrowserRouter>
       <Routes>
+        <Route path="admin/*" element={<AdminRoutes />} />
         <Route element={<Layout />}>
           <Route index element={<HomePage />} />
           <Route
@@ -55,22 +57,6 @@ export default function App() {
                   'In-app two-way 4-digit OTP handshake',
                   'Vitals logs & handover proof',
                   'COD ledger & cash limit status',
-                ]}
-              />
-            }
-          />
-          <Route
-            path="admin"
-            element={
-              <PortalPage
-                title="Admin panel"
-                route="/admin"
-                description="Shell ready for Globalize Healthcare staff (scope draft in docs/ADMIN-PANEL-SCOPE.md)."
-                items={[
-                  'Staff RBAC, 2-step login & audit log',
-                  'Partner & rider verification queue',
-                  'Bookings, Care Concierge & disputes',
-                  'Finance ledger, content & platform flags',
                 ]}
               />
             }
