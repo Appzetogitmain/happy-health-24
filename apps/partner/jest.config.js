@@ -6,6 +6,7 @@ const mapped = Object.entries(preset.moduleNameMapper).filter(([, to]) => !/@typ
 module.exports = {
   ...preset,
   testTimeout: 60000,
+  resolver: 'react-native-reanimated/jest/resolver.js',
   setupFiles: [...preset.setupFiles, '<rootDir>/jest.setup.js'],
   transformIgnorePatterns: ['node_modules/(?!((jest-)?react-native|@react-native(-community)?|@react-navigation|lucide-react-native|standard-navigation|expo(nent)?|@expo(nent)?)(/|-))'],
   modulePaths: ['<rootDir>/node_modules'],

@@ -661,7 +661,8 @@ export function Account() {
               tone="coral"
               title={tx('Log out')}
               onPress={() => {
-                set(s => ({ ...initial, language: s.language, theme: s.theme, contrast: s.contrast, textScale: s.textScale }));
+                // The account stays on this phone, so the same number can sign in again.
+                set(() => ({ verified: false }));
                 router.replace('/');
               }}
               divider={false}
