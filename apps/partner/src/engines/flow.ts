@@ -10,6 +10,7 @@ export type Step =
   | { kind: 'wait'; title: string };
 
 export type Work = 'video' | 'clinic' | 'home' | 'order' | 'lab' | 'trip';
+
 export type Booking = {
   id: string;
   work: Work;
@@ -25,6 +26,40 @@ export type Booking = {
   disputed?: boolean;
   /** What was entered at each step, by step title. */
   entries: Record<string, string>;
+  // Release 1 operational metadata (all optional for backward compatibility)
+  beneficiary?: 'Self' | 'Family member' | 'Other';
+  paymentMode?: 'Online' | 'Cash on delivery';
+  distanceKm?: number;
+  responseSeconds?: number;
+  address?: string;
+  // Helpful customer & dispatch fields for riders, ambulance crews, phlebotomists & doctors
+  customerName?: string;
+  customerPhone?: string;
+  ageGender?: string;
+  bloodGroup?: string;
+  emergencyContact?: string;
+  pickupAddress?: string;
+  dropAddress?: string;
+  landmark?: string;
+  dispatchNote?: string;
+  sharedDocs?: string[];
+  consentAccepted?: boolean;
+  rejectReason?: string;
+  assignedStaff?: string;
+  rxDecision?: 'pending' | 'approved' | 'rejected' | 'reupload';
+  rxNote?: string;
+  genericSubstitute?: { original: string; substitute: string; salt: string; price: number };
+  batchNo?: string;
+  expiry?: string;
+  labAdvice?: string;
+  followUpDays?: number;
+  noShow?: boolean;
+  recollection?: boolean;
+  offlineOtp?: boolean;
+  actualKm?: number;
+  waitingCharge?: number;
+  tollCharge?: number;
+  fareReason?: string;
 };
 
 const prescription: Step = { kind: 'write', title: 'Prescription and advice' };
