@@ -6,6 +6,15 @@ import { settle } from '../src/engines/money';
 import { categories, CATEGORY_IDS } from '../src/categories/registry';
 import { initial } from '../src/lib/store';
 
+// The login tests need the checks; one test below turns them off.
+let mockChecks = true;
+jest.mock('../src/config/loginChecks', () => ({
+  SAMPLE_PARTNER: jest.requireActual('../src/config/loginChecks').SAMPLE_PARTNER,
+  get LOGIN_CHECKS() {
+    return mockChecks;
+  },
+}));
+
 const press = async (name: string) => {
   const all = screen.getAllByRole('button', { name });
   await fireEvent.press(all[all.length - 1]!);
@@ -18,25 +27,37 @@ const addPhotos = async () => {
 };
 const go = async (href: string) => act(async () => router.push(href));
 
-beforeEach(() => AsyncStorage.clear());
+beforeEach(() => {
+  mockChecks = true;
+  return AsyncStorage.clear();
+});
 
 it('runs fast splash -> login -> register -> otp -> dashboard service selection -> completed visit', async () => {
   await renderRouter('./app');
   await press('Happy Health 24 Partner. Skip opening animation');
   await screen.findByText('Welcome back');
-  await fireEvent.press(screen.getByRole('radio', { name: 'Register' }));
 
-  // Registration collects mobile number + basic business details, then verifies OTP into dashboard.
-  await screen.findByText('Registration');
+  await press('Get code');
+  screen.getByText('Enter a valid 10-digit mobile number');
+
+  // A number that is not registered has to register; it is already filled in.
   await type('Mobile number', '9825055512');
+  await press('Get code');
+  await screen.findByText('This number is not registered. Please register first.');
+  expect(screen.getByLabelText('Mobile number').props.value).toBe('98250 55512');
   await type('Password', '123456');
-  await type('Business or clinic name', 'CARE CLINIC');
-  await type('Owner or doctor name', 'DR. A SHAH');
-  await type('Full address', 'ALKAPURI, VADODARA');
+  await type('Business or clinic name', 'Care Clinic');
+  await type('Owner or doctor name', 'Dr. A Shah');
   await type('Pincode', '390007');
-  await press('Continue to verify');
-  await type('Verification code', '123456');
-  await press('Verify');
+  await press('Create account');
+  screen.getByText('Enter your full address');
+  await type('Full address', 'Alkapuri, Vadodara');
+  await press('Create account');
+
+  // A wrong code is refused; a pasted right one opens the dashboard.
+  await type('Code digit 1 of 4', '9999');
+  screen.getByText('That code is not correct. Try again.');
+  await type('Code digit 1 of 4', '1234');
 
   // Partner chooses their service on the dashboard, then enters service-specific details.
   await screen.findByText('Choose the services you provide');
@@ -64,6 +85,46 @@ it('runs fast splash -> login -> register -> otp -> dashboard service selection 
   await go('/wallet');
   screen.getAllByText('₹528.60');
 }, 120000);
+
+it('signs a registered number in with number and code only, also after logging out', async () => {
+  const business = { name: 'CARE CLINIC', owner: 'DR. A SHAH', address: 'ALKAPURI', pincode: '390007', photo: '' };
+  await AsyncStorage.setItem('partner.v2', JSON.stringify({ phone: '9825055512', business, verified: true }));
+  await renderRouter('./app');
+  await screen.findByText('Choose the services you provide');
+  await go('/account');
+  await press('Log out');
+
+  await screen.findByText('Welcome back');
+  await type('Mobile number', '9825055512');
+  await press('Get code');
+  await type('Code digit 1 of 4', '1234');
+  await screen.findByText('Choose the services you provide');
+}, 60000);
+
+it.each([
+  ['Sign in', 'Get code'],
+  ['Register', 'Create account'],
+])('while checks are off, %s takes any number and any code', async (tab, button) => {
+  mockChecks = false;
+  await renderRouter('./app');
+  await screen.findByText('Welcome back');
+  await fireEvent.press(screen.getByRole('radio', { name: tab }));
+  await type('Mobile number', '123');
+  await press(button);
+  await type('Code digit 1 of 4', '9876');
+  await screen.findByText('Choose the services you provide');
+}, 60000);
+
+it('switches the login screen to Hindi and back', async () => {
+  await renderRouter('./app');
+  await screen.findByText('Welcome back');
+  await press('हिन्दी में बदलें');
+  await screen.findByText('फिर से स्वागत है');
+  await press('कोड पाएँ');
+  screen.getByText('सही 10 अंकों का मोबाइल नंबर डालें');
+  await press('Switch to English');
+  await screen.findByText('Welcome back');
+}, 60000);
 
 it('includes all 17 Partner SOW service modules with distinct verification data and clean initial disputes', () => {
   expect(CATEGORY_IDS).toHaveLength(17);
