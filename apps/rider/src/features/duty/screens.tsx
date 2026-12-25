@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { ScrollView, StatusBar, View } from 'react-native';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -10,13 +10,15 @@ import { Empty, Item } from '@shared/components/blocks';
 import { notify } from '@shared/components/Toast';
 import { inr } from '@core/rules';
 import { jobTypes, roles } from '../../job-types/registry';
-import type { Job } from '../../job-types/types';
+import type { Job, JobType } from '../../job-types/types';
+import { isSessionExpired } from '../../lib/auth';
 import { useStore } from '../../lib/store';
 import { isBlocked, refusal } from '../jobs/rules';
 import { DashboardHeader } from '../../components/rider/DashboardHeader';
 import { StatGrid } from '../../components/rider/StatGrid';
 import { BookingCard } from '../../components/rider/BookingCard';
 import { LoadingCard } from '../../components/rider/StateFeedback';
+import { CategoryDashboardModule, categoryDashboards } from './category-dashboards';
 
 export function JobRows({ jobs, to }: { jobs: Job[]; to: '/jobs/[id]' | '/incoming/[id]' }) {
   const tx = useTx();
@@ -42,13 +44,32 @@ export function Home() {
   const insets = useSafeAreaInsets();
   const [refreshing, setRefreshing] = useState(false);
 
-  const role = roles[state.role!];
+  const session = state.session;
+  const expired = isSessionExpired(session);
+  const blockedStatus = session?.accountStatus === 'inactive' || session?.accountStatus === 'suspended';
+
+  useEffect(() => {
+    if (!state.verified || !session || expired || blockedStatus) {
+      router.replace('/login');
+    }
+  }, [state.verified, session, expired, blockedStatus]);
+
+  if (!state.role || !session || expired || blockedStatus) {
+    return null;
+  }
+
+  const role = roles[state.role];
+  const category: JobType = state.assignedCategory ?? session.assignedCategory ?? role.jobs[0]?.type ?? 'pharmacy-delivery';
+  const dashboardCfg = categoryDashboards[category];
   const { vehicles } = role;
-  const stopped = isBlocked(state);
+  const stopped = isBlocked(state) || session.accountStatus === 'expired_documents' || session.accountStatus === 'pending_verification';
   const online = state.online && !stopped;
-  const active = state.jobs.filter(j => j.status === 'active');
-  const offers = state.jobs.filter(j => j.status === 'offered');
-  const done = state.jobs.filter(j => j.status === 'done');
+
+  const categoryJobs = state.jobs.filter(j => j.type === category);
+  const scopedJobs = categoryJobs.length > 0 ? categoryJobs : state.jobs;
+  const active = scopedJobs.filter(j => j.status === 'active');
+  const offers = scopedJobs.filter(j => j.status === 'offered');
+  const done = scopedJobs.filter(j => j.status === 'done');
 
   const todayEarnings = done.reduce((sum, j) => sum + j.fee, 0);
   const totalDistance = done.reduce((sum, j) => sum + (j.distanceKm ?? 2.4), 0) + active.reduce((sum, j) => sum + (j.distanceKm ?? 2.4), 0);
@@ -71,8 +92,8 @@ export function Home() {
       <StatusBar barStyle="light-content" />
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 12) + 88, gap: space.section }}>
         <DashboardHeader
-          name={state.profile?.name ?? ''}
-          roleTitle={role.title}
+          name={state.profile?.name ?? session.name}
+          roleTitle={`${tx(dashboardCfg.title)} · ${session.partnerId}`}
           selfie={state.profile?.selfie}
           unreadCount={unreadAlerts}
           online={online}
@@ -94,9 +115,11 @@ export function Home() {
           </View>
         ) : null}
 
+        <CategoryDashboardModule category={category} partnerId={session.partnerId} cash={state.cash} activeJob={active[0]} />
+
         {vehicles.length > 0 ? (
           <Section>
-            <SectionTitle title={tx('Shift Vehicle')} action={tx('Details')} onAction={() => router.push('/vehicle')} />
+            <SectionTitle title={tx('Assigned Vehicle')} action={tx('Details')} onAction={() => router.push('/vehicle')} />
             <Row gap={8} style={styles.wrap}>
               {vehicles.map(v => (
                 <Chip key={v} title={v} selected={state.vehicle === v} onPress={() => set(() => ({ vehicle: v }))} />
@@ -136,11 +159,7 @@ export function Home() {
         ) : null}
 
         <Section>
-          <SectionTitle
-            title={tx('Available Requests')}
-            action={tx('View all')}
-            onAction={() => router.push('/requests')}
-          />
+          <SectionTitle title={tx('Available Requests')} action={tx('View all')} onAction={() => router.push('/requests')} />
           {online && offers.length > 0 ? (
             offers.map(job => (
               <BookingCard
@@ -155,7 +174,7 @@ export function Home() {
             <Empty
               image="helpdesk"
               title={online ? tx('Waiting for requests') : tx('Go online to get requests')}
-              text={online ? tx('New healthcare dispatches in your zone will appear here.') : tx('Switch Online above to start receiving bookings.')}
+              text={online ? tx('New dispatches for your assigned category will appear here.') : tx('Switch Online above to start receiving bookings.')}
             />
           )}
         </Section>
