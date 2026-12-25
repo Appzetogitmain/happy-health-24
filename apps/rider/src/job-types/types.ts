@@ -9,8 +9,29 @@ export type Step =
   | { kind: 'vitals'; title: string }
   | { kind: 'cash'; title: string; amount: number };
 
-export type RiderRole = 'delivery' | 'phlebotomist' | 'doctor' | 'driver';
-export type JobType = 'pharmacy-delivery' | 'lab-collection' | 'doctor-visit' | 'ambulance-trip';
+export type RiderRole =
+  | 'delivery'
+  | 'phlebotomist'
+  | 'doctor'
+  | 'driver'
+  | 'nurse'
+  | 'therapist'
+  | 'oxygen'
+  | 'equipment'
+  | 'hearse';
+
+export type JobType =
+  | 'pharmacy-delivery'
+  | 'lab-collection'
+  | 'oxygen-delivery'
+  | 'doctor-visit'
+  | 'nursing-care'
+  | 'rehab-therapy'
+  | 'equipment-delivery'
+  | 'ambulance-trip'
+  | 'hearse-van'
+  | 'holistic-therapy'
+  | 'other-doorstep';
 
 export type Job = {
   id: string;
@@ -28,4 +49,10 @@ export type Job = {
   step: number;
   /** What was recorded at each step, by step title. */
   proofs: Record<string, string>;
+  /** Optional rich metadata for dashboard, navigation and earnings. */
+  distanceKm?: number;
+  etaMins?: number;
+  phone?: string;
+  incentive?: number;
+  completedAt?: string;
 };
