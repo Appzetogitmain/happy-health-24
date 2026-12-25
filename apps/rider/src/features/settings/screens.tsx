@@ -1,18 +1,21 @@
 import React from 'react';
+import { View } from 'react-native';
 import { router } from 'expo-router';
 import { Bell, Bike, FileText, HelpCircle, Languages, ShieldCheck, Wallet } from '@shared/icons';
 import { useTx } from '@shared/i18n';
 import { Button, Section, SectionTitle, Tag, Toggle } from '@shared/components/ui';
-import { Face, IconBox, Item } from '@shared/components/blocks';
+import { Face, IconBox, Item, KV } from '@shared/components/blocks';
 import { Screen } from '@core/kit';
 import { inr } from '@core/rules';
-import { roles } from '../../job-types/registry';
-import { initial, useStore } from '../../lib/store';
+import { jobTypes, roles } from '../../job-types/registry';
+import { logoutRider, useStore } from '../../lib/store';
 
 export function Profile() {
   const { state, set } = useStore();
   const tx = useTx();
+  const session = state.session;
   const roleTitle = state.role ? roles[state.role].title : 'Rider';
+  const categoryTitle = state.assignedCategory ? jobTypes[state.assignedCategory].title : roleTitle;
   const unread = state.notifications.filter(n => !n.read).length;
 
   const flag = (key: 'night' | 'contrast', title: string) => (
@@ -26,9 +29,12 @@ export function Profile() {
           first
           left={<Face photo="rohan" name={state.profile?.name ?? 'Rider'} box={50} round />}
           title={state.profile?.name ?? tx('Happy Health Rider')}
-          text={`+91 ${state.phone ?? '98250 00000'} · ${state.partnerCode ?? 'HH24'} · ${tx(roleTitle)}`}
-          right={<Tag text={state.approved ? tx('Verified') : tx('Pending')} tone={state.approved ? 'ok' : 'warn'} />}
+          text={`+91 ${state.phone ?? '98250 00000'} · ${session?.loginId ?? state.partnerCode ?? 'HH24'}`}
+          right={<Tag text={session?.accountStatus === 'active' ? tx('Active') : tx('Restricted')} tone={session?.accountStatus === 'active' ? 'ok' : 'warn'} />}
         />
+        <KV k={tx('Partner')} v={session ? `${session.partnerName} (${session.partnerId})` : state.partnerCode ?? '—'} />
+        <KV k={tx('Assigned Category')} v={tx(categoryTitle)} strong />
+        <KV k={tx('Permissions')} v={session?.permissions.length ? session.permissions.join(', ') : tx('Standard')} />
       </Section>
 
       <Section>
@@ -36,8 +42,8 @@ export function Profile() {
         <Item
           first
           left={<IconBox icon={Bike} tone="info" />}
-          title={tx('Vehicle Selection')}
-          text={state.vehicle ?? tx('No vehicle selected')}
+          title={tx('Assigned Vehicle')}
+          text={state.vehicle ?? tx('No vehicle assigned')}
           onPress={() => router.push('/vehicle')}
         />
         <Item
@@ -92,22 +98,15 @@ export function Profile() {
 
       <Section>
         <Button
-          kind="outline"
-          title={tx('Demo: try another kind of work')}
-          onPress={() => {
-            set(() => ({ role: undefined, partnerCode: undefined, profile: undefined, approved: false, submitted: false, online: false }));
-            router.replace('/');
-          }}
-        />
-        <Button
           kind="softDanger"
           title={tx('Log out')}
           onPress={() => {
-            set(s => ({ ...initial, language: s.language }));
+            set(s => logoutRider(s));
             router.replace('/');
           }}
         />
       </Section>
+      <View style={{ height: 84 }} />
     </Screen>
   );
 }
