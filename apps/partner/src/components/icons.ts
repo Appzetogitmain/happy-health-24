@@ -1,0 +1,52 @@
+/**
+ * Shared icons plus partner-specific Lucide icons imported individually so
+ * bundle startup stays fast (matching shared/icons.ts).
+ */
+export * from '@shared/icons';
+export { default as AlertTriangle } from 'lucide-react-native/icons/shield-alert';
+export { default as ArrowRight } from 'lucide-react-native/icons/arrow-right';
+export { default as BadgeCheck } from 'lucide-react-native/icons/badge-check';
+export { default as Ban } from 'lucide-react-native/icons/ban';
+export { default as Banknote } from 'lucide-react-native/icons/banknote';
+export { default as Building2 } from 'lucide-react-native/icons/building-2';
+export { default as CalendarClock } from 'lucide-react-native/icons/calendar-clock';
+export { default as CalendarOff } from 'lucide-react-native/icons/calendar-off';
+export { default as ChartColumn } from 'lucide-react-native/icons/chart-column';
+export { default as CircleAlert } from 'lucide-react-native/icons/circle-alert';
+export { default as CircleCheck } from 'lucide-react-native/icons/circle-check';
+export { default as CircleX } from 'lucide-react-native/icons/circle-x';
+export { default as ClipboardList } from 'lucide-react-native/icons/clipboard-list';
+export { default as Clock4 } from 'lucide-react-native/icons/clock-4';
+export { default as Download } from 'lucide-react-native/icons/download';
+export { default as Eye } from 'lucide-react-native/icons/eye';
+export { default as EyeOff } from 'lucide-react-native/icons/eye-off';
+export { default as FileCheck } from 'lucide-react-native/icons/file-check';
+export { default as FileSpreadsheet } from 'lucide-react-native/icons/file-spreadsheet';
+export { default as FlaskConical } from 'lucide-react-native/icons/flask-conical';
+export { default as GitBranch } from 'lucide-react-native/icons/git-branch';
+export { default as Headphones } from 'lucide-react-native/icons/headphones';
+export { default as KeyRound } from 'lucide-react-native/icons/key-round';
+export { default as Landmark } from 'lucide-react-native/icons/landmark';
+export { default as Layers } from 'lucide-react-native/icons/layers';
+export { default as LayoutDashboard } from 'lucide-react-native/icons/layout-dashboard';
+export { default as Megaphone } from 'lucide-react-native/icons/megaphone';
+export { default as Menu } from 'lucide-react-native/icons/menu';
+export { default as MessageCircle } from 'lucide-react-native/icons/message-circle';
+export { default as Moon } from 'lucide-react-native/icons/moon';
+export { default as Navigation2 } from 'lucide-react-native/icons/navigation-2';
+export { default as PackageCheck } from 'lucide-react-native/icons/package-check';
+export { default as Palmtree } from 'lucide-react-native/icons/palmtree';
+export { default as Pencil } from 'lucide-react-native/icons/pencil';
+export { default as Power } from 'lucide-react-native/icons/power';
+export { default as Receipt } from 'lucide-react-native/icons/receipt';
+export { default as RefreshCw } from 'lucide-react-native/icons/refresh-cw';
+export { default as Siren } from 'lucide-react-native/icons/siren';
+export { default as Smartphone } from 'lucide-react-native/icons/smartphone';
+export { default as Store } from 'lucide-react-native/icons/store';
+export { default as Sun } from 'lucide-react-native/icons/sun';
+export { default as Timer } from 'lucide-react-native/icons/timer';
+export { default as Trash2 } from 'lucide-react-native/icons/trash-2';
+export { default as Truck } from 'lucide-react-native/icons/truck';
+export { default as TypeIcon } from 'lucide-react-native/icons/type';
+export { default as Upload } from 'lucide-react-native/icons/upload';
+export { default as WalletIcon } from 'lucide-react-native/icons/wallet';
