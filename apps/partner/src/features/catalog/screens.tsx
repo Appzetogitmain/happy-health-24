@@ -171,6 +171,7 @@ const ServiceTile = memo(function ServiceTile({
   const dark = isDark();
   const handleToggle = useCallback(() => onToggle(id), [id, onToggle]);
   const handleSetup = useCallback(() => onSetup(id), [id, onSetup]);
+  const [confirmRemove, setConfirmRemove] = useState(false);
 
   return (
     <View
@@ -228,7 +229,7 @@ const ServiceTile = memo(function ServiceTile({
       <View style={styles.csMetaBox}>
         <Row gap={6}>
           <ShieldCheck size={14} color={md3.primary} strokeWidth={2.1} />
-          <T size={12} weight={500} color={md3.onSurface} numberOfLines={1} style={styles.fill}>
+          <T size={12} weight={500} color={md3.onSurface} style={styles.fill}>
             {tx(authority)}
           </T>
         </Row>
@@ -238,12 +239,30 @@ const ServiceTile = memo(function ServiceTile({
       </View>
 
       {/* Active-voice pill actions */}
-      {isOn ? (
+      {isOn && confirmRemove ? (
+        <View style={styles.csConfirm}>
+          <T size={12.5} weight={500} color={md3.onSurface}>
+            {tx('Remove this service? Its bookings and prices come back if you add it again.')}
+          </T>
+          <Row gap={8}>
+            <M3Button small variant="outlined" title={tx('Keep')} onPress={() => setConfirmRemove(false)} style={styles.fill} />
+            <M3Button
+              small
+              title={tx('Yes, remove')}
+              onPress={() => {
+                setConfirmRemove(false);
+                handleToggle();
+              }}
+              style={styles.fill}
+            />
+          </Row>
+        </View>
+      ) : isOn ? (
         <Row gap={8}>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={tx('Remove')}
-            onPress={handleToggle}
+            onPress={() => setConfirmRemove(true)}
             style={({ pressed }) => [styles.csBtnRemove, pressed && styles.csPressed]}>
             <X size={15} color={md3.onSurfaceVariant} strokeWidth={2.3} />
             <T size={13.5} weight={600} color={md3.onSurface}>
@@ -707,7 +726,8 @@ export function ServiceSetup() {
     const map: Record<string, number> = {};
     if (cat) {
       cat.services.forEach(s => {
-        const saved = state.category === cat.id ? state.services.find(x => x.id === s.id) : undefined;
+        const mine = state.category === cat.id ? state.services : state.workspaces?.[cat.id]?.services;
+        const saved = mine?.find(x => x.id === s.id);
         map[s.id] = saved?.price ?? s.price;
       });
     }
@@ -785,17 +805,31 @@ export function ServiceSetup() {
       const selectedCategories = s.selectedCategories.includes(cat.id)
         ? s.selectedCategories
         : [...s.selectedCategories, cat.id];
-      const basePatch = !s.category ? chooseCategory(cat.id, selectedCategories) : {};
+      const basePatch = !s.category ? chooseCategory(s, cat.id) : {};
       const nextServices =
         (basePatch.category ?? s.category) === cat.id
           ? (basePatch.services ?? s.services).map(svc =>
               svc.id in prices ? { ...svc, price: prices[svc.id]! } : svc,
             )
           : s.services;
+      // Prices of a service that is not open are kept with its own work.
+      const closed = (basePatch.category ?? s.category) !== cat.id ? s.workspaces?.[cat.id] ?? cat : undefined;
       return {
         ...basePatch,
         selectedCategories,
         services: nextServices,
+        ...(closed
+          ? {
+              workspaces: {
+                ...s.workspaces,
+                [cat.id]: {
+                  bookings: closed.bookings,
+                  staff: closed.staff,
+                  services: closed.services.map(svc => (svc.id in prices ? { ...svc, price: prices[svc.id]! } : svc)),
+                },
+              },
+            }
+          : {}),
         approved: true,
         commonKyc: { ...(s.commonKyc ?? {}), ...cleanCommon },
         serviceOnboarding: {
@@ -816,12 +850,22 @@ export function ServiceSetup() {
     });
   };
 
+  const noPrice = cat.services.find(s => !(prices[s.id]! > 0));
+
   const saveDraft = () => {
+    if (noPrice) {
+      notify(tx('Enter a price above ₹0 for {{name}}', { name: tx(noPrice.title) }));
+      return;
+    }
     persistOnboarding('DRAFT', false);
     notify(tx('{{service}} draft saved', { service: tx(cat.shortTitle) }));
   };
 
   const save = () => {
+    if (noPrice) {
+      notify(tx('Enter a price above ₹0 for {{name}}', { name: tx(noPrice.title) }));
+      return;
+    }
     persistOnboarding('SUBMITTED', true);
     notify(tx('{{service}} details saved', { service: tx(cat.title) }));
     router.replace('/today');
@@ -1664,7 +1708,7 @@ export function ServiceSetup() {
                   on={state.category === cat.id}
                   onChange={on => {
                     if (on) {
-                      set(s => chooseCategory(cat.id, s.selectedCategories));
+                      set(s => chooseCategory(s, cat.id));
                     }
                   }}
                 />
@@ -1842,8 +1886,9 @@ const styles = themed(() => ({
   },
   csHeroRow: { alignItems: 'center', zIndex: 1 },
   csHeroSub: { marginTop: 2 },
+  csConfirm: { gap: 10 },
   csHeroCountBox: {
-    backgroundColor: 'rgba(255, 255, 255, 0.16)',
+    backgroundColor: 'rgba(0, 0, 0, 0.2)',
     borderRadius: md3Shape.medium + 2,
     paddingHorizontal: 12,
     paddingVertical: 7,
@@ -2120,13 +2165,13 @@ const styles = themed(() => ({
     paddingHorizontal: 8,
     paddingVertical: 3,
     borderRadius: md3Shape.full,
-    backgroundColor: 'rgba(255, 255, 255, 0.22)',
+    backgroundColor: 'rgba(0, 0, 0, 0.2)',
   },
   obModuleBadgeAlt: {
     paddingHorizontal: 8,
     paddingVertical: 3,
     borderRadius: md3Shape.full,
-    backgroundColor: 'rgba(85, 184, 176, 0.34)',
+    backgroundColor: 'rgba(0, 0, 0, 0.2)',
   },
   obAutoStrip: {
     flexDirection: 'row',

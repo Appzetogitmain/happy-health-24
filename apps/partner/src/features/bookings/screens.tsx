@@ -83,6 +83,7 @@ import {
   DemoBanner,
   HandshakeCode,
   LivePill,
+  NavbarBgPattern,
   PartnerScreen,
   PartnerTabHeader,
   PartnerTopBar,
@@ -93,6 +94,21 @@ import {
 } from '../../components/PartnerUI';
 import { advance, flows, stepOf, type Booking } from '../../engines/flow';
 import { settle } from '../../engines/money';
+import {
+  activeHoliday,
+  decimalOnly,
+  digitsOnly,
+  fareInputsOk,
+  fareOf,
+  holidayError,
+  MAX_DELIVERY_MINUTES,
+  MAX_ITEM_PRICE,
+  MAX_TRIP_KM,
+  overCashLimit,
+  quoteOk,
+  rxBlocks,
+  typeDate,
+} from '../../engines/checks';
 import { categories, RELEASE_1_CATEGORIES, type CategoryId } from '../../categories/registry';
 import { chooseCategory, listingHidden, openDisputesCount, useStore } from '../../lib/store';
 import { hh24Brand, md3, md3Elevation, md3Shape, md3Space, md3Type } from '../../theme/md3';
@@ -186,12 +202,12 @@ const BookingCard = memo(function BookingCard({
         </View>
         <View style={styles.fill}>
           <Row gap={8}>
-            <T size={15} weight={600} color={md3.onSurface} style={styles.fill} numberOfLines={1}>
+            <T size={15} weight={600} color={md3.onSurface} style={styles.fill} numberOfLines={2}>
               {title}
             </T>
             <Tag text={tx(statusMeta.label)} tone={statusMeta.tone} />
           </Row>
-          <T size={13} color={md3.onSurfaceVariant} numberOfLines={1} style={styles.apptDetail}>
+          <T size={13} color={md3.onSurfaceVariant} numberOfLines={2} style={styles.apptDetail}>
             {detail}
           </T>
           <Row gap={8} style={styles.metaLine}>
@@ -303,7 +319,7 @@ export function Today() {
   const cat = state.category ? categories[state.category] : undefined;
   const hidden = listingHidden(state);
   const online = state.online !== false;
-  const holiday = state.holidayUntil;
+  const holiday = activeHoliday(state.holidayUntil);
   const comp = cat ? complianceSummary(cat.docs, state.docs) : { states: [], ok: 0, valid: 0, total: 0, expired: 0, soon: 0, missing: 0 };
   const branches = state.branches ?? [];
   const activeBranch = branches.find(b => b.id === state.activeBranchId) ?? branches[0];
@@ -353,7 +369,7 @@ export function Today() {
       const existingIds = new Set(merged.map(b => b.id));
       const missing = cat.bookings.filter(b => !existingIds.has(b.id));
       const prevDisputes = s.disputes ?? [];
-      const nextDisputes = prevDisputes.filter(d => !(d.id === 'DS-104' && d.status === 'open'));
+      const nextDisputes = prevDisputes.filter(d => !(d.id === 'DS-104' && d.status === 'open' && !d.demoPreview));
       const changedDisputes = nextDisputes.length !== prevDisputes.length;
       if (!missing.length && !patchedAny && !changedDisputes) {
         return {};
@@ -444,10 +460,8 @@ export function Today() {
   const langCode = (state.language ?? 'en').toUpperCase();
 
   const updateStatus = useCallback(
-    (id: string, status: Booking['status'], rejectReason?: string) =>
-      set(s => ({
-        bookings: s.bookings.map(b => (b.id === id ? { ...b, status, ...(rejectReason ? { rejectReason } : {}) } : b)),
-      })),
+    (id: string, status: Booking['status']) =>
+      set(s => ({ bookings: s.bookings.map(b => (b.id === id ? { ...b, status } : b)) })),
     [set],
   );
   const handleOpenBooking = useCallback(
@@ -455,7 +469,11 @@ export function Today() {
     [],
   );
   const handleAcceptBooking = useCallback((id: string) => updateStatus(id, 'active'), [updateStatus]);
-  const handleDeclineBooking = useCallback((id: string) => updateStatus(id, 'declined', 'Too busy right now'), [updateStatus]);
+  // Declining needs a reason, so it opens the booking with that question.
+  const handleDeclineBooking = useCallback(
+    (id: string) => router.push({ pathname: '/bookings/[id]', params: { id, decline: '1' } }),
+    [],
+  );
 
   const REQ_GAP = md3Space.sm;
   const reqCardWidth = desktop
@@ -504,7 +522,7 @@ export function Today() {
   const reqKeyExtractor = useCallback((b: Booking) => b.id, []);
 
   const pickServiceFromDashboard = (id: CategoryId) => {
-    set(s => chooseCategory(id, s.selectedCategories));
+    set(s => chooseCategory(s, id));
     router.push({ pathname: '/setup/[id]', params: { id } });
   };
 
@@ -581,17 +599,11 @@ export function Today() {
           subtitle={`${activeBranch?.name ?? tx('Main Branch')}${cat ? ` — ${tx(cat.shortTitle)}` : ''}`}
         />
       ) : (
-        <PageBar />
-      )}
-
-      <ScrollView
-        contentContainerStyle={[styles.scrollBody, !desktop && { paddingTop: Math.max(insets.top, 10) + 4 }]}
-        contentInsetAdjustmentBehavior="automatic"
-        keyboardShouldPersistTaps="handled"
-        showsVerticalScrollIndicator={false}>
-        <DashboardContent style={styles.dashStack}>
-          {/* Compact top navbar: profile + name only on left, notifications + quick language button on right */}
-          {desktop ? null : (
+        <>
+          <PageBar />
+          {/* Crisp white top navbar with bold HH24 corner swooshes & rounded bottom */}
+          <View style={[styles.topNavbarBand, { paddingTop: Math.max(insets.top, 10) + 6 }]}>
+            <NavbarBgPattern rounded />
             <Row style={styles.topNavbar}>
               <Pressable
                 onPress={() => router.push('/business')}
@@ -611,7 +623,7 @@ export function Today() {
                   </View>
                 </View>
                 <View style={styles.navNameStack}>
-                  <T size={15.5} weight={600} color={md3.onSurface} numberOfLines={1} accessibilityRole="header">
+                  <T size={15.5} weight={700} color={md3.onSurface} numberOfLines={1} accessibilityRole="header">
                     {partnerName}
                   </T>
                   {clinicName ? (
@@ -644,8 +656,16 @@ export function Today() {
                 </Pressable>
               </Row>
             </Row>
-          )}
+          </View>
+        </>
+      )}
 
+      <ScrollView
+        contentContainerStyle={[styles.scrollBody, !desktop && styles.scrollBodyAfterNav]}
+        contentInsetAdjustmentBehavior="automatic"
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}>
+        <DashboardContent style={styles.dashStack}>
           {/* Floating pill search bar + in-place filter bottom-sheet button */}
           <View style={styles.searchBlock}>
             <Row gap={10} style={styles.padH}>
@@ -757,6 +777,8 @@ export function Today() {
                 <T size={13} color={colors.onDeep} numberOfLines={2}>
                   {selectedIds.length === 0
                     ? tx('Start accepting bookings')
+                    : selectedIds.length === 1
+                    ? tx('1 service active · 17 available')
                     : tx('{{n}} services active · 17 available', { n: selectedIds.length })}
                 </T>
                 <Pressable
@@ -828,7 +850,7 @@ export function Today() {
                           size={10.5}
                           weight={tool.urgent ? 700 : 600}
                           color={tool.urgent ? colors.white : md3.onSurface}
-                          numberOfLines={1}
+                          numberOfLines={2}
                           maxFontSizeMultiplier={1.15}
                           style={styles.squareLabel}>
                           {tool.title}
@@ -1079,14 +1101,16 @@ export function Today() {
                   <Field
                     label={tx('Closed until (DD/MM/YYYY)')}
                     placeholder="02/01/2027"
+                    keyboardType="number-pad"
                     value={holidayDate}
-                    onChangeText={setHolidayDate}
+                    error={holidayDate.length === 10 && holidayError(holidayDate) ? tx(holidayError(holidayDate)!) : undefined}
+                    onChangeText={v => setHolidayDate(typeDate(v))}
                     style={styles.fill}
                   />
                   <Button
                     small
                     title={tx('Save')}
-                    disabled={holidayDate.trim().length < 4}
+                    disabled={!!holidayError(holidayDate)}
                     onPress={() => {
                       set(() => ({ holidayUntil: holidayDate.trim() }));
                       setHolidayOpen(false);
@@ -1559,7 +1583,7 @@ export function Bookings() {
   }, [cat?.image, state.selectedCategories]);
   const hidden = listingHidden(state);
   const online = state.online !== false;
-  const holiday = state.holidayUntil;
+  const holiday = activeHoliday(state.holidayUntil);
   const [tab, setTab] = useState(0);
   const [filter, setFilter] = useState<QuickFilter>('all');
   const [searchOpen, setSearchOpen] = useState(false);
@@ -1594,10 +1618,8 @@ export function Bookings() {
   }, []);
 
   const updateStatus = useCallback(
-    (id: string, status: Booking['status'], rejectReason?: string) =>
-      set(s => ({
-        bookings: s.bookings.map(b => (b.id === id ? { ...b, status, ...(rejectReason ? { rejectReason } : {}) } : b)),
-      })),
+    (id: string, status: Booking['status']) =>
+      set(s => ({ bookings: s.bookings.map(b => (b.id === id ? { ...b, status } : b)) })),
     [set],
   );
   const handleOpenBooking = useCallback(
@@ -1605,9 +1627,10 @@ export function Bookings() {
     [],
   );
   const handleAcceptBooking = useCallback((id: string) => updateStatus(id, 'active'), [updateStatus]);
+  // Declining needs a reason, so it opens the booking with that question.
   const handleDeclineBooking = useCallback(
-    (id: string) => updateStatus(id, 'declined', 'Too busy right now'),
-    [updateStatus],
+    (id: string) => router.push({ pathname: '/bookings/[id]', params: { id, decline: '1' } }),
+    [],
   );
 
   const bkWrapStyle = desktop ? styles.bkDeskWrap : styles.bkFullW;
@@ -1696,7 +1719,7 @@ export function Bookings() {
                 <T
                   size={12.5}
                   weight={on ? 700 : 600}
-                  color={on ? colors.white : fc.key === 'urgent' ? '#C62828' : md3.onSurfaceVariant}>
+                  color={on ? (fc.key === 'urgent' ? colors.white : md3.onPrimary) : fc.key === 'urgent' ? colors.bad : md3.onSurfaceVariant}>
                   {fc.label}
                 </T>
               </Pressable>
@@ -1907,7 +1930,8 @@ function Quote({ booking, onSend }: { booking: Booking; onSend: (amount: number,
   const sum = prices.reduce((t, p) => t + (Number(p) || 0), 0);
   const discAmt = Math.round(sum * off) / 100;
   const total = Math.round(sum * (100 - off)) / 100;
-  const ok = prices.every(p => Number(p) > 0) && off >= 0 && off < 100 && Number(eta) > 0;
+  const ok = quoteOk(prices, discount, eta);
+  const tooMuch = tx('Up to {{max}}', { max: inr(MAX_ITEM_PRICE) });
 
   return (
     <Section style={styles.formGap}>
@@ -1930,12 +1954,13 @@ function Quote({ booking, onSend }: { booking: Booking; onSend: (amount: number,
           placeholder="₹ 0"
           keyboardType="decimal-pad"
           value={prices[i]}
-          onChangeText={v => setPrices(p => p.map((x, j) => (j === i ? v : x)))}
+          error={Number(prices[i]) > MAX_ITEM_PRICE ? tooMuch : undefined}
+          onChangeText={v => setPrices(p => p.map((x, j) => (j === i ? decimalOnly(v) : x)))}
         />
       ))}
       <Row gap={10} style={styles.topAlign}>
-        <Field label={tx('Discount %')} keyboardType="number-pad" value={discount} onChangeText={setDiscount} style={styles.fill} />
-        <Field label={tx('Delivery in minutes')} keyboardType="number-pad" value={eta} onChangeText={setEta} style={styles.fill} />
+        <Field label={tx('Discount %')} keyboardType="number-pad" value={discount} error={off > 99 ? tx('Up to {{max}}', { max: '99%' }) : undefined} onChangeText={v => setDiscount(digitsOnly(v))} style={styles.fill} />
+        <Field label={tx('Delivery in minutes')} keyboardType="number-pad" value={eta} error={Number(eta) > MAX_DELIVERY_MINUTES ? tx('Up to {{max}}', { max: '1440' }) : undefined} onChangeText={v => setEta(digitsOnly(v))} style={styles.fill} />
       </Row>
       <Card style={styles.quoteSummary}>
         <KV k={tx('Items subtotal')} v={inr(sum)} />
@@ -1986,7 +2011,11 @@ function StepPanel({ booking, onDone }: { booking: Booking; onDone: (entry?: str
                 title={p.name}
                 text={`${p.role ?? tx('Staff')}${p.codLimit && (p.codHeld ?? 0) >= p.codLimit ? ` · ${tx('COD limit reached')}` : ''}`}
                 on={picked === p.name}
-                onPress={() => setPicked(p.name)}
+                onPress={() =>
+                  overCashLimit(p, booking)
+                    ? notify(tx('{{name}} is at the cash limit. Pick someone else for this cash order.', { name: p.name }))
+                    : setPicked(p.name)
+                }
               />
             ))
           ) : (
@@ -2089,12 +2118,12 @@ function StepPanel({ booking, onDone }: { booking: Booking; onDone: (entry?: str
 // ---------------------------------------------------------------- Booking detail
 
 export function BookingDetail() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, decline } = useLocalSearchParams<{ id: string; decline?: string }>();
   const { state, set } = useStore();
   const tx = useTx();
   const booking = state.bookings.find(b => b.id === id);
 
-  const [showCancel, setShowCancel] = useState(false);
+  const [showCancel, setShowCancel] = useState(decline === '1' && booking?.status === 'new');
   const [cancelReason, setCancelReason] = useState(REJECT_REASONS[0]!);
   const [subName, setSubName] = useState('');
   const [subSalt, setSubSalt] = useState('');
@@ -2107,7 +2136,7 @@ export function BookingDetail() {
   if (!booking) {
     return (
       <PartnerScreen title={tx('Not found')}>
-        <Empty image="clipboard" title={tx('This booking is no longer here.')} action={tx('Go back')} onAction={() => router.back()} />
+        <Empty image="clipboard" title={tx('This booking is no longer here.')} action={tx('Go to bookings')} onAction={() => router.replace('/bookings')} />
       </PartnerScreen>
     );
   }
@@ -2123,8 +2152,14 @@ export function BookingDetail() {
   const avatarTone = avatarToneFor(booking.id);
   const serviceImg = serviceImages[workMeta[booking.work].image].source;
 
-  const estFare = booking.amount;
-  const calcFare = 800 + (Number(actualKm) || 0) * 25 + 300 + (Number(waitingCharge) || 0) + (Number(tollCharge) || 0);
+  // The first estimate stays fixed, so small raises cannot add up without a reason.
+  const estFare = booking.estimatedFare ?? booking.amount;
+  const calcFare = fareOf(actualKm, waitingCharge, tollCharge);
+  const fareOk = fareInputsOk(actualKm, waitingCharge, tollCharge);
+  const canEditFare = booking.status === 'active';
+  const rxEditable = booking.status === 'new' || (booking.status === 'active' && (booking.step === 0 || rxBlocks(booking)));
+  const canSubstitute = booking.status === 'new' || (booking.status === 'active' && booking.step < 3);
+  const subPriceOk = Number(subPrice) > 0 && Number(subPrice) <= MAX_ITEM_PRICE;
   const needsFareReason = booking.work === 'trip' && calcFare > estFare + 100;
 
   return (
@@ -2150,8 +2185,44 @@ export function BookingDetail() {
         ) : undefined
       }>
       <View style={styles.detailStack}>
+        {/* Cancel / reject with reason */}
+        {showCancel && (booking.status === 'new' || booking.status === 'active') ? (
+          <View style={[styles.detailCard, styles.cancelCard]}>
+            <Note tone="bad" text={tx('Partner cancellations refund the customer in full and add a penalty point.')} />
+            <T size={12.5} weight={700} color={md3.onSurface}>
+              {tx('Select reason')}
+            </T>
+            <Row gap={6} style={styles.wrap}>
+              {REJECT_REASONS.map(r => (
+                <Chip key={r} title={tx(r)} selected={cancelReason === r} onPress={() => setCancelReason(r)} />
+              ))}
+            </Row>
+            <Row gap={8}>
+              <Button small kind="outline" title={tx('Keep booking')} onPress={() => setShowCancel(false)} style={styles.fill} />
+              <Button
+                small
+                kind="danger"
+                title={tx('Confirm decline')}
+                onPress={() => {
+                  change(b => ({ ...b, status: 'declined', rejectReason: cancelReason }));
+                  setShowCancel(false);
+                  if (decline && router.canGoBack()) {
+                    router.back();
+                  }
+                }}
+                style={styles.fill}
+              />
+            </Row>
+          </View>
+        ) : null}
+
         {booking.disputed ? (
-          <Note tone="bad" text={tx('The customer raised a dispute. Payment is on hold.')} action={tx('Reply')} onAction={() => router.push('/reviews')} />
+          <Note
+            tone="bad"
+            text={tx('The customer raised a dispute. Payment is on hold.')}
+            action={tx('Reply')}
+            onAction={() => router.push({ pathname: '/reviews', params: { tab: 'disputes' } })}
+          />
         ) : null}
 
         {hidden && booking.status === 'new' ? (
@@ -2193,7 +2264,7 @@ export function BookingDetail() {
                   {tx('Scheduled')}
                 </T>
               </Row>
-              <T size={13.5} weight={700} color={md3.onSurface} numberOfLines={1}>
+              <T size={13.5} weight={700} color={md3.onSurface} numberOfLines={2}>
                 {booking.when}
               </T>
             </View>
@@ -2406,34 +2477,6 @@ export function BookingDetail() {
           </View>
         ) : null}
 
-        {/* Cancel / reject with reason */}
-        {showCancel ? (
-          <View style={[styles.detailCard, styles.cancelCard]}>
-            <Note tone="bad" text={tx('Partner cancellations refund the customer in full and add a penalty point.')} />
-            <T size={12.5} weight={700} color={md3.onSurface}>
-              {tx('Select reason')}
-            </T>
-            <Row gap={6} style={styles.wrap}>
-              {REJECT_REASONS.map(r => (
-                <Chip key={r} title={tx(r)} selected={cancelReason === r} onPress={() => setCancelReason(r)} />
-              ))}
-            </Row>
-            <Row gap={8}>
-              <Button small kind="outline" title={tx('Keep booking')} onPress={() => setShowCancel(false)} style={styles.fill} />
-              <Button
-                small
-                kind="danger"
-                title={tx('Confirm decline')}
-                onPress={() => {
-                  change(b => ({ ...b, status: 'declined', rejectReason: cancelReason }));
-                  setShowCancel(false);
-                }}
-                style={styles.fill}
-              />
-            </Row>
-          </View>
-        ) : null}
-
         {/* Shared documents & prescription items */}
         {booking.sharedDocs?.length ? (
           <View style={[styles.detailCard, dark && styles.detailCardDark]}>
@@ -2496,39 +2539,47 @@ export function BookingDetail() {
                       : tx('Reject Rx')
                   }
                   selected={booking.rxDecision === decision}
-                  onPress={() => change(b => ({ ...b, rxDecision: decision }))}
+                  onPress={() =>
+                    rxEditable
+                      ? change(b => ({ ...b, rxDecision: decision }))
+                      : notify(tx('The prescription decision cannot change after the quote is sent.'))
+                  }
                 />
               ))}
             </Row>
-            <Divider />
-            <T size={13} weight={700} color={md3.onSurface}>
-              {tx('Suggest generic substitute')}
-            </T>
-            <Row gap={8} style={styles.topAlign}>
-              <Field label={tx('Substitute medicine')} placeholder="Generic name" value={subName} onChangeText={setSubName} style={styles.fill} />
-              <Field label={tx('Same salt')} placeholder="Salt" value={subSalt} onChangeText={setSubSalt} style={styles.fill} />
-            </Row>
-            <Row gap={8} style={styles.endAlign}>
-              <Field label={tx('New price (₹)')} keyboardType="number-pad" placeholder="₹" value={subPrice} onChangeText={setSubPrice} style={styles.fill} />
-              <Button
-                small
-                kind="outline"
-                title={tx('Propose')}
-                disabled={!subName.trim() || !subSalt.trim()}
-                onPress={() => {
-                  change(b => ({
-                    ...b,
-                    genericSubstitute: {
-                      original: b.items?.[0] ?? 'Prescribed item',
-                      substitute: subName.trim(),
-                      salt: subSalt.trim(),
-                      price: Number(subPrice) || 0,
-                    },
-                  }));
-                  notify(tx('Sent to customer for approval before packing'));
-                }}
-              />
-            </Row>
+            {canSubstitute ? (
+              <>
+                <Divider />
+                <T size={13} weight={700} color={md3.onSurface}>
+                  {tx('Suggest generic substitute')}
+                </T>
+                <Row gap={8} style={styles.topAlign}>
+                  <Field label={tx('Substitute medicine')} placeholder="Generic name" value={subName} onChangeText={setSubName} style={styles.fill} />
+                  <Field label={tx('Same salt')} placeholder="Salt" value={subSalt} onChangeText={setSubSalt} style={styles.fill} />
+                </Row>
+                <Row gap={8} style={styles.endAlign}>
+                  <Field label={tx('New price (₹)')} keyboardType="number-pad" placeholder="₹" value={subPrice} error={subPrice && !subPriceOk ? tx('Enter a price from ₹1 to {{max}}', { max: inr(MAX_ITEM_PRICE) }) : undefined} onChangeText={v => setSubPrice(decimalOnly(v))} style={styles.fill} />
+                  <Button
+                    small
+                    kind="outline"
+                    title={tx('Propose')}
+                    disabled={!subName.trim() || !subSalt.trim() || !subPriceOk}
+                    onPress={() => {
+                      change(b => ({
+                        ...b,
+                        genericSubstitute: {
+                          original: b.items?.[0] ?? 'Prescribed item',
+                          substitute: subName.trim(),
+                          salt: subSalt.trim(),
+                          price: Number(subPrice) || 0,
+                        },
+                      }));
+                      notify(tx('Sent to customer for approval before packing'));
+                    }}
+                  />
+                </Row>
+              </>
+            ) : null}
             {booking.genericSubstitute ? (
               <Note
                 tone="info"
@@ -2552,12 +2603,17 @@ export function BookingDetail() {
             <View style={styles.mapFrame}>
               <SampleMap height={180} route={ROUTE} />
             </View>
-            <Row gap={8} style={styles.topAlign}>
-              <Field label={tx('Actual km')} keyboardType="decimal-pad" value={actualKm} onChangeText={setActualKm} style={styles.fill} />
-              <Field label={tx('Waiting (₹)')} keyboardType="number-pad" value={waitingCharge} onChangeText={setWaitingCharge} style={styles.fill} />
-              <Field label={tx('Tolls (₹)')} keyboardType="number-pad" value={tollCharge} onChangeText={setTollCharge} style={styles.fill} />
-            </Row>
-            {needsFareReason ? (
+            {canEditFare ? (
+              <Row gap={8} style={styles.topAlign}>
+                <Field label={tx('Actual km')} keyboardType="decimal-pad" value={actualKm} onChangeText={v => setActualKm(decimalOnly(v))} style={styles.fill} />
+                <Field label={tx('Waiting (₹)')} keyboardType="number-pad" value={waitingCharge} onChangeText={v => setWaitingCharge(digitsOnly(v))} style={styles.fill} />
+                <Field label={tx('Tolls (₹)')} keyboardType="number-pad" value={tollCharge} onChangeText={v => setTollCharge(digitsOnly(v))} style={styles.fill} />
+              </Row>
+            ) : null}
+            {canEditFare && !fareOk ? (
+              <Note tone="bad" text={tx('Enter the real distance (up to {{km}} km), waiting and tolls.', { km: MAX_TRIP_KM })} />
+            ) : null}
+            {canEditFare && needsFareReason ? (
               <Field
                 required
                 label={tx('Reason for fare above estimate')}
@@ -2568,37 +2624,61 @@ export function BookingDetail() {
             ) : null}
             <View style={styles.fareSummaryBox}>
               <KV k={tx('Estimated fare')} v={inr(estFare)} />
-              <Divider />
-              <Total k={tx('Calculated final fare')} v={inr(calcFare)} />
+              {canEditFare || booking.status === 'done' ? (
+                <>
+                  <Divider />
+                  <Total
+                    k={canEditFare ? tx('Calculated final fare') : tx('Final fare')}
+                    v={inr(canEditFare ? calcFare : booking.amount)}
+                  />
+                </>
+              ) : null}
             </View>
-            <Button
-              small
-              kind="outline"
-              title={tx('Update final fare')}
-              disabled={needsFareReason && !fareReason.trim()}
-              onPress={() => {
-                change(b => ({
-                  ...b,
-                  actualKm: Number(actualKm) || 0,
-                  waitingCharge: Number(waitingCharge) || 0,
-                  tollCharge: Number(tollCharge) || 0,
-                  fareReason: fareReason.trim() || undefined,
-                  amount: calcFare,
-                }));
-                notify(tx('Final fare updated'));
-              }}
-            />
+            {canEditFare ? (
+              <Button
+                small
+                kind="outline"
+                title={tx('Update final fare')}
+                disabled={!fareOk || (needsFareReason && !fareReason.trim())}
+                onPress={() => {
+                  change(b => ({
+                    ...b,
+                    actualKm: Number(actualKm) || 0,
+                    waitingCharge: Number(waitingCharge) || 0,
+                    tollCharge: Number(tollCharge) || 0,
+                    fareReason: fareReason.trim() || undefined,
+                    amount: calcFare,
+                    estimatedFare: estFare,
+                  }));
+                  notify(tx('Final fare updated'));
+                }}
+              />
+            ) : null}
           </View>
         ) : null}
 
         {/* Active step panel */}
         {stepOf(booking) ? (
           <View style={[styles.stepCardWrap, dark && styles.detailCardDark]}>
-            <StepPanel
-              key={booking.step}
-              booking={booking}
-              onDone={(entry, more) => change(b => advance({ ...b, ...more }, entry))}
-            />
+            {rxBlocks(booking) ? (
+              <Note
+                tone="warn"
+                style={styles.rxBlockNote}
+                text={
+                  booking.rxDecision === 'rejected'
+                    ? tx('Prescription rejected. Cancel this order, or change the decision above.')
+                    : booking.rxDecision === 'reupload'
+                    ? tx('Waiting for a clearer prescription photo. Approve it above to continue.')
+                    : tx('Approve the prescription above to send your quote.')
+                }
+              />
+            ) : (
+              <StepPanel
+                key={booking.step}
+                booking={booking}
+                onDone={(entry, more) => change(b => advance({ ...b, ...more }, entry))}
+              />
+            )}
           </View>
         ) : null}
 
@@ -2709,11 +2789,23 @@ const styles = themed(() => ({
   pressed: { opacity: 0.78 },
   cardPressed: { opacity: 0.92, transform: [{ scale: 0.985 }] },
   page: { flex: 1, backgroundColor: md3.surface },
+  topNavbarBand: {
+    position: 'relative',
+    backgroundColor: md3.surfaceContainerLowest,
+    paddingBottom: 14,
+    borderBottomLeftRadius: 26,
+    borderBottomRightRadius: 26,
+    borderCurve: 'continuous',
+    borderBottomWidth: 1,
+    borderBottomColor: md3.outlineVariant,
+    boxShadow: '0 6px 18px rgba(23, 107, 135, 0.08)',
+  },
   topNavbar: {
     paddingHorizontal: md3Space.md,
     gap: md3Space.sm,
     minHeight: 48,
     alignItems: 'center',
+    zIndex: 1,
   },
   profileNavBtn: {
     flex: 1,
@@ -2945,6 +3037,7 @@ const styles = themed(() => ({
   bannerArtWrap: { zIndex: 1 },
   bannerIcon: { width: 84, height: 84 },
   scrollBody: { paddingBottom: 104 },
+  scrollBodyAfterNav: { paddingTop: 4 },
   dashStack: { gap: md3Space.md + 2, paddingTop: md3Space.xs },
   viewAllLink: { flexDirection: 'row', alignItems: 'center', gap: 2 },
   starterCard: {
@@ -3033,7 +3126,7 @@ const styles = themed(() => ({
     height: 16,
     paddingHorizontal: 4,
     borderRadius: md3Shape.full,
-    backgroundColor: hh24Brand.coral,
+    backgroundColor: '#C62828',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -3319,6 +3412,7 @@ const styles = themed(() => ({
   stepMeter: { gap: 6, paddingTop: 4 },
   sampleFooter: { textAlign: 'center', paddingHorizontal: md3Space.lg, paddingTop: md3Space.xs },
   formGap: { gap: 11 },
+  rxBlockNote: { margin: md3Space.sm },
   detailStack: { paddingHorizontal: md3Space.md, paddingTop: md3Space.xs + 2, paddingBottom: md3Space.lg, gap: md3Space.md },
   detailCard: {
     backgroundColor: md3.surfaceContainerLowest,

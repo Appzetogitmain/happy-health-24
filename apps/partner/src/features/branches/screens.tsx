@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
 import { View } from 'react-native';
+import { router } from 'expo-router';
 import { useTx } from '@shared/i18n';
 import { colors, themed } from '@shared/theme';
-import { Button, Field, Note, Row, Section, SectionTitle, T, Tag } from '@shared/components/ui';
+import { Button, CodeInput, Field, Note, Row, Section, SectionTitle, T, Tag } from '@shared/components/ui';
 import { Choices, IconBox, Radio } from '@shared/components/blocks';
 import { notify } from '@shared/components/Toast';
 import { GitBranch, Plus } from '../../components/icons';
@@ -15,10 +16,40 @@ export function Branches() {
   const branches = state.branches ?? [];
   const activeId = state.activeBranchId ?? branches[0]?.id;
   const role: AccountRole = state.role ?? 'owner';
+  const [askPin, setAskPin] = useState(false);
+  const [pin, setPin] = useState('');
+  const [wrongPin, setWrongPin] = useState(false);
   const [name, setName] = useState('');
   const [city, setCity] = useState('Vadodara');
   const [address, setAddress] = useState('');
   const [pincode, setPincode] = useState('');
+
+  const changeRole = (next: AccountRole) => {
+    if (next === role) {
+      setAskPin(false);
+    } else if (!state.appPin) {
+      // Someone already in manager mode without a PIN must not be locked out.
+      if (next === 'owner') {
+        set(() => ({ role: next }));
+      } else {
+        notify(tx('Set an app PIN first'));
+      }
+    } else if (next === 'owner') {
+      setAskPin(true);
+    } else {
+      set(() => ({ role: next }));
+    }
+  };
+
+  const unlock = () => {
+    if (pin === state.appPin) {
+      set(() => ({ role: 'owner' }));
+      setAskPin(false);
+    } else {
+      setWrongPin(true);
+    }
+    setPin('');
+  };
 
   const addBranch = () => {
     const id = `b-${Date.now()}`;
@@ -52,8 +83,34 @@ export function Branches() {
             { id: 'manager', title: tx('Manager (orders only)') },
           ]}
           value={[role]}
-          onChange={nextRole => set(() => ({ role: nextRole }))}
+          onChange={changeRole}
         />
+        {role === 'owner' && !state.appPin ? (
+          <Note
+            tone="info"
+            text={tx('Set an app PIN before you hand this phone to a manager. The PIN brings owner access back.')}
+            action={tx('Set PIN')}
+            onAction={() => router.push('/pin')}
+          />
+        ) : null}
+        {askPin ? (
+          <>
+            <CodeInput
+              value={pin}
+              onChange={v => {
+                setPin(v);
+                setWrongPin(false);
+              }}
+              length={4}
+              label={tx('Owner app PIN')}
+            />
+            {wrongPin ? <Note tone="bad" text={tx('Wrong PIN. Try again.')} /> : null}
+            <Button title={tx('Unlock owner access')} disabled={pin.length !== 4} onPress={unlock} />
+            <T size={12} color={colors.sub}>
+              {tx("Forgot the PIN? Log out and sign in again with the owner's mobile number.")}
+            </T>
+          </>
+        ) : null}
         {role === 'manager' ? <Note tone="warn" text={tx('Wallet and bank details are hidden in Manager mode.')} /> : null}
       </Section>
 

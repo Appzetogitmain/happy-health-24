@@ -408,7 +408,7 @@ const StaffCard = memo(function StaffCard({
             <T size={15.5} weight={700} color={md3.onSurface} numberOfLines={1}>
               {person.name}
             </T>
-            <T size={12.5} color={md3.onSurfaceVariant} numberOfLines={1} style={styles.roleLine}>
+            <T size={12.5} color={md3.onSurfaceVariant} numberOfLines={2} style={styles.roleLine}>
               {roleLabel}
               {person.phone ? ` · +91 ${person.phone}` : ''}
             </T>
@@ -603,7 +603,7 @@ const StaffCard = memo(function StaffCard({
               style={({ pressed }) => [styles.actionPillPrimary, styles.fill, pressed && styles.pressed]}>
               <ShareIcon size={15} color={md3.onPrimary} strokeWidth={2.2} />
               <T size={13} weight={700} color={md3.onPrimary} numberOfLines={1}>
-                {tx('Share login')}
+                {tx('Share')}
               </T>
             </Pressable>
 
@@ -1194,7 +1194,7 @@ export function Staff() {
                 {tx(cat?.staffTitle ?? 'Staff and riders')}
               </T>
               <T size={12} color={md3.onSurfaceVariant} numberOfLines={1}>
-                {tx('{{n}} active logins · issued by you', { n: stats.loginsOn })}
+                {stats.loginsOn === 1 ? tx('1 active login · issued by you') : tx('{{n}} active logins · issued by you', { n: stats.loginsOn })}
               </T>
             </View>
             <Pressable
@@ -1998,7 +1998,7 @@ const styles = themed(() => ({
   heroSub: { marginTop: 2 },
   heroMetricsStrip: {
     flexDirection: 'row',
-    backgroundColor: 'rgba(255, 255, 255, 0.14)',
+    backgroundColor: 'rgba(0, 0, 0, 0.2)',
     borderRadius: md3Shape.medium + 2,
     paddingVertical: md3Space.xs + 2,
     zIndex: 1,

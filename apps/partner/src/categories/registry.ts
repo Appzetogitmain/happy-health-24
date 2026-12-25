@@ -174,6 +174,15 @@ export type ReviewItem = {
   comment: string;
   date: string;
   reply?: string;
+  serviceLabel?: string;
+  replyAt?: string;
+  reportedReason?: string;
+  reportedAt?: string;
+};
+
+export type DisputeAttachment = {
+  uri: string;
+  label?: string;
 };
 
 export type DisputeItem = {
@@ -184,7 +193,14 @@ export type DisputeItem = {
   reason: string;
   status: 'open' | 'under_review' | 'resolved';
   partnerReply?: string;
+  partnerReplyAt?: string;
   attachmentUri?: string;
+  attachments?: DisputeAttachment[];
+  raisedAt?: string;
+  dueBy?: string;
+  checklist?: string[];
+  resolutionNote?: string;
+  demoPreview?: boolean;
 };
 
 export type SupportTicket = {
@@ -208,6 +224,10 @@ export type PromoAd = {
   cta: 'Book now' | 'Order now' | 'View offer';
   target: string;
   image: ServiceImageName;
+  /** Optional custom banner background color chosen by the partner in the Ad Studio. */
+  accentHex?: string;
+  /** Optional uploaded banner photo URI (replaces 3D illustration when set). */
+  photoUri?: string;
   price: number;
   status: 'approved' | 'pending' | 'rejected' | 'paused';
   reason?: string;
@@ -391,6 +411,7 @@ export const defaultReviews: ReviewItem[] = [
     rating: 5,
     comment: 'Prompt service and very clear explanation of reports.',
     date: '21 Dec 2026',
+    serviceLabel: 'Clinic visit',
   },
   {
     id: 'rv2',
@@ -399,7 +420,9 @@ export const defaultReviews: ReviewItem[] = [
     rating: 4,
     comment: 'Good experience overall, slight delay in morning slot.',
     date: '18 Dec 2026',
+    serviceLabel: 'Video consult',
     reply: 'Thank you for your feedback. We have added morning capacity.',
+    replyAt: '18 Dec 2026',
   },
 ];
 
@@ -411,6 +434,9 @@ export const defaultDisputes: DisputeItem[] = [
     amount: 528.6,
     reason: 'Patient reported a 25-minute wait past the booked window.',
     status: 'open',
+    raisedAt: '23 Dec 2026',
+    dueBy: '26 Dec 2026',
+    demoPreview: true,
   },
 ];
 

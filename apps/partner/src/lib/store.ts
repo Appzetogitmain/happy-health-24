@@ -75,6 +75,8 @@ export type NotificationPrefs = {
   payoutAlerts: boolean;
 };
 
+export type Workspace = { bookings: Booking[]; services: Service[]; staff: Person[] };
+
 export type State = {
   language?: LanguageCode;
   theme?: ThemeChoice;
@@ -131,6 +133,8 @@ export type State = {
   bookings: Booking[];
   services: Service[];
   staff: Person[];
+  /** Bookings, prices and staff of the services that are not open right now. */
+  workspaces?: Partial<Record<CategoryId, Workspace>>;
   /** Custom roles created by the partner, selectable when adding staff/riders. */
   customStaffRoles?: string[];
   payoutBatches?: PayoutBatch[];
@@ -144,6 +148,16 @@ export type State = {
 };
 
 export const initial: State = {
+  // Listed so that a reset really clears them: resetting merges these values over the old ones.
+  phone: undefined,
+  appPin: undefined,
+  category: undefined,
+  business: undefined,
+  bank: undefined,
+  plan: undefined,
+  agreementAcceptedAt: undefined,
+  holidayUntil: undefined,
+  workspaces: {},
   language: 'en',
   theme: 'phone',
   contrast: false,
@@ -188,49 +202,41 @@ export const initial: State = {
 
 export const { Provider, useStore } = makeStore<State>('partner.v2', initial);
 
-/** Toggling a service on the dashboard adds/removes it and seeds sample work for the first/primary active service. */
+/** Puts the open service's work away and brings back the work of the next one, or its sample work the first time. */
+const openWorkspace = (s: State, next: CategoryId | undefined): Partial<State> => {
+  if (next === s.category) {
+    return {};
+  }
+  const workspaces = { ...s.workspaces };
+  if (s.category) {
+    workspaces[s.category] = { bookings: s.bookings, services: s.services, staff: s.staff };
+  }
+  const work: Workspace = (next && (workspaces[next] ?? categories[next])) || { bookings: [], services: [], staff: [] };
+  return {
+    category: next,
+    workspaces,
+    bookings: work.bookings,
+    services: work.services,
+    staff: work.staff,
+    ...(next ? { approved: true } : {}),
+  };
+};
+
+/** Adds or removes a service. Removing the open one moves on to the next; its work is kept in case it is added again. */
 export const toggleSelectedCategory = (s: State, id: CategoryId): Partial<State> => {
   const current = s.selectedCategories ?? [];
   const exists = current.includes(id);
-  const nextSelected = exists ? current.filter(x => x !== id) : [...current, id];
-  const nextPrimary = exists ? (s.category === id ? nextSelected[0] : s.category) : (s.category ?? id);
-
-  if (!exists && !s.category) {
-    const c = categories[id];
-    return {
-      selectedCategories: nextSelected,
-      category: id,
-      bookings: c.bookings,
-      services: c.services,
-      staff: c.staff,
-      approved: true,
-    };
-  }
-  if (nextPrimary && nextPrimary !== s.category) {
-    const c = categories[nextPrimary];
-    return {
-      selectedCategories: nextSelected,
-      category: nextPrimary,
-      bookings: c.bookings,
-      services: c.services,
-      staff: c.staff,
-      approved: true,
-    };
-  }
-  return { selectedCategories: nextSelected, category: nextPrimary };
+  const selectedCategories = exists ? current.filter(x => x !== id) : [...current, id];
+  const next = exists ? (s.category === id ? selectedCategories[0] : s.category) : s.category ?? id;
+  return { selectedCategories, ...openWorkspace(s, next) };
 };
 
-/** Switches the active workspace category among chosen services. */
-export const chooseCategory = (category: CategoryId, currentSelected: CategoryId[] = []): Partial<State> => {
-  const c = categories[category];
-  const selectedCategories = currentSelected.includes(category) ? currentSelected : [...currentSelected, category];
+/** Opens another service, adding it to the chosen ones if needed. */
+export const chooseCategory = (s: State, category: CategoryId): Partial<State> => {
+  const current = s.selectedCategories ?? [];
   return {
-    category,
-    selectedCategories,
-    bookings: c.bookings,
-    services: c.services,
-    staff: c.staff,
-    approved: true,
+    selectedCategories: current.includes(category) ? current : [...current, category],
+    ...openWorkspace(s, category),
   };
 };
 

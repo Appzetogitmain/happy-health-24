@@ -196,7 +196,7 @@ export function Category() {
                 accessibilityRole="button"
                 accessibilityLabel={tx(cat.title)}
                 onPress={() => {
-                  set(() => chooseCategory(id, state.selectedCategories));
+                  set(s => chooseCategory(s, id));
                   router.replace('/today');
                 }}
                 style={({ pressed }) => [styles.catCard, pressed && styles.pressed]}>
