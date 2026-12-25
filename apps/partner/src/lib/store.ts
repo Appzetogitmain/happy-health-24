@@ -32,6 +32,36 @@ import type { PlanId } from '../engines/money';
 
 export type ThemeChoice = 'light' | 'dark' | 'phone';
 export type AccountRole = 'owner' | 'manager';
+export type OnboardingStatus =
+  | 'DRAFT'
+  | 'SUBMITTED'
+  | 'UNDER_REVIEW'
+  | 'CHANGES_REQUESTED'
+  | 'APPROVED'
+  | 'REJECTED';
+
+export type CommonKycData = {
+  legalBusinessName?: string;
+  ownerName?: string;
+  panNumber?: string;
+  gstExempt?: boolean;
+  gstin?: string;
+  bankAccount?: string;
+  ifsc?: string;
+  operationalHours?: string;
+  servicePincodes?: string;
+  whatsappNumber?: string;
+  abdmHfrId?: string;
+  abdmHprId?: string;
+};
+
+export type ServiceOnboardingState = {
+  status: OnboardingStatus;
+  profile: Record<string, string | boolean | string[]>;
+  toggles: Record<string, boolean>;
+  subType?: string;
+  updatedAt: string;
+};
 
 export type DocReview = {
   status: 'pending' | 'approved' | 'rejected';
@@ -61,6 +91,10 @@ export type State = {
   selectedCategories: CategoryId[];
   /** Service-specific details entered by the partner after picking each service. */
   serviceDetails: Partial<Record<CategoryId, ServiceDetailData>>;
+  /** Common baseline KYC entered once and auto-fetched across all 17 service modules. */
+  commonKyc?: CommonKycData;
+  /** Per-module dynamic onboarding profile, conditional toggles, sub-type & status. */
+  serviceOnboarding?: Partial<Record<CategoryId, ServiceOnboardingState>>;
   /** Basic registration collected once before entering the dashboard. */
   business?: {
     name: string;
@@ -97,6 +131,8 @@ export type State = {
   bookings: Booking[];
   services: Service[];
   staff: Person[];
+  /** Custom roles created by the partner, selectable when adding staff/riders. */
+  customStaffRoles?: string[];
   payoutBatches?: PayoutBatch[];
   codFeeBalance?: number;
   reviews?: ReviewItem[];
@@ -117,6 +153,8 @@ export const initial: State = {
   biometricOn: false,
   selectedCategories: [],
   serviceDetails: {},
+  commonKyc: {},
+  serviceOnboarding: {},
   docs: {},
   docReviews: {},
   submitted: false,
@@ -137,6 +175,7 @@ export const initial: State = {
   bookings: [],
   services: [],
   staff: [],
+  customStaffRoles: [],
   payoutBatches: defaultBatches,
   codFeeBalance: 180,
   reviews: defaultReviews,

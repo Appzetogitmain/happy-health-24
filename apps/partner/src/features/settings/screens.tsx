@@ -117,7 +117,7 @@ function AccountRow({
       : badgeTone === 'warn'
       ? { bg: dark ? '#4B3412' : hh24Brand.amberSoft, fg: dark ? '#FFE2B0' : '#8A5300' }
       : badgeTone === 'ok'
-      ? { bg: dark ? '#163A3B' : hh24Brand.aquaSoft, fg: dark ? '#C8ECE9' : '#0E5E58' }
+      ? { bg: dark ? '#0D2928' : hh24Brand.aquaSoft, fg: dark ? '#C8ECE9' : '#0E5E58' }
       : { bg: md3.primaryContainer, fg: md3.onPrimaryContainer };
 
   const content = (
@@ -1013,7 +1013,9 @@ const styles = themed(() => ({
     paddingVertical: md3Space.md + 2,
     borderRadius: md3Shape.largeIncreased,
     borderCurve: 'continuous',
-    backgroundColor: '#1E2932',
+    backgroundColor: '#141418',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
     overflow: 'hidden',
     position: 'relative',
     boxShadow: '0 6px 18px rgba(23, 35, 44, 0.18)',

@@ -4,6 +4,7 @@ import {
   Easing,
   FlatList,
   Image,
+  Modal,
   Pressable,
   ScrollView,
   TextInput,
@@ -310,6 +311,13 @@ export function Today() {
   const [holidayOpen, setHolidayOpen] = useState(false);
   const [holidayDate, setHolidayDate] = useState(holiday ?? '');
   const [homeQuery, setHomeQuery] = useState('');
+  const [filterOpen, setFilterOpen] = useState(false);
+  const [homeUrgentOnly, setHomeUrgentOnly] = useState(false);
+  const [homePayment, setHomePayment] = useState<'all' | 'online' | 'cod'>('all');
+  const [homeSort, setHomeSort] = useState<'default' | 'amount' | 'distance'>('default');
+  const [draftUrgent, setDraftUrgent] = useState(false);
+  const [draftPayment, setDraftPayment] = useState<'all' | 'online' | 'cod'>('all');
+  const [draftSort, setDraftSort] = useState<'default' | 'amount' | 'distance'>('default');
   const selectedIds = state.selectedCategories ?? [];
   const q = homeQuery.trim().toLowerCase();
 
@@ -357,14 +365,75 @@ export function Today() {
     });
   }, [cat, set]);
 
-  const newItems = (hidden || !online || holiday ? [] : state.bookings.filter(b => b.status === 'new')).filter(
-    b => !q || `${b.title} ${b.detail} ${b.id}`.toLowerCase().includes(q),
+  const matchesSearchAndFilter = useCallback(
+    (b: Booking, urgentOnly: boolean, payment: 'all' | 'online' | 'cod') => {
+      if (urgentOnly && b.when.toLowerCase() !== 'now' && (b.responseSeconds ?? 999) > 90) {
+        return false;
+      }
+      if (payment === 'online' && b.paymentMode !== 'Online') {
+        return false;
+      }
+      if (payment === 'cod' && b.paymentMode !== 'Cash on delivery') {
+        return false;
+      }
+      if (!q) {
+        return true;
+      }
+      return `${b.title} ${b.detail} ${b.id} ${b.customerName ?? ''} ${b.customerPhone ?? ''} ${b.address ?? ''} ${b.pickupAddress ?? ''} ${b.dropAddress ?? ''}`
+        .toLowerCase()
+        .includes(q);
+    },
+    [q],
   );
-  const activeItems = state.bookings
-    .filter(b => b.status === 'active')
-    .filter(b => !q || `${b.title} ${b.detail} ${b.id}`.toLowerCase().includes(q));
-  const rawNewCount = hidden || !online || holiday ? 0 : state.bookings.filter(b => b.status === 'new').length;
+
+  const sortBookings = useCallback((list: Booking[], mode: 'default' | 'amount' | 'distance') => {
+    if (mode === 'amount') {
+      return [...list].sort((a, b) => b.amount - a.amount);
+    }
+    if (mode === 'distance') {
+      return [...list].sort((a, b) => (a.distanceKm ?? 999) - (b.distanceKm ?? 999));
+    }
+    return list;
+  }, []);
+
+  const baseNew = hidden || !online || holiday ? [] : state.bookings.filter(b => b.status === 'new');
+  const baseActive = state.bookings.filter(b => b.status === 'active');
+
+  const newItems = sortBookings(
+    baseNew.filter(b => matchesSearchAndFilter(b, homeUrgentOnly, homePayment)),
+    homeSort,
+  );
+  const activeItems = sortBookings(
+    baseActive.filter(b => matchesSearchAndFilter(b, homeUrgentOnly, homePayment)),
+    homeSort,
+  );
+  const draftMatchCount =
+    baseNew.filter(b => matchesSearchAndFilter(b, draftUrgent, draftPayment)).length +
+    baseActive.filter(b => matchesSearchAndFilter(b, draftUrgent, draftPayment)).length;
+  const activeFilterCount =
+    (homeUrgentOnly ? 1 : 0) + (homePayment !== 'all' ? 1 : 0) + (homeSort !== 'default' ? 1 : 0);
+  const rawNewCount = baseNew.length;
   const dark = isDark();
+
+  const openFilterSheet = () => {
+    setDraftUrgent(homeUrgentOnly);
+    setDraftPayment(homePayment);
+    setDraftSort(homeSort);
+    setFilterOpen(true);
+  };
+
+  const applyFilterSheet = () => {
+    setHomeUrgentOnly(draftUrgent);
+    setHomePayment(draftPayment);
+    setHomeSort(draftSort);
+    setFilterOpen(false);
+  };
+
+  const resetAllFilters = () => {
+    setHomeUrgentOnly(false);
+    setHomePayment('all');
+    setHomeSort('default');
+  };
 
   const hasAlerts = hidden || comp.soon > 0 || openDisputes > 0;
   const partnerName = state.business?.owner || state.business?.name || tx('Partner');
@@ -577,34 +646,104 @@ export function Today() {
             </Row>
           )}
 
-          {/* Floating pill search bar + circular services/filter button */}
-          <Row gap={10} style={styles.padH}>
-            <View style={styles.searchPill}>
-              <Search size={19} color={md3.onSurfaceVariant} strokeWidth={2} />
-              <TextInput
-                value={homeQuery}
-                onChangeText={setHomeQuery}
-                placeholder={tx('Search patients, bookings...')}
-                placeholderTextColor={md3.outline}
-                accessibilityLabel={tx('Search bookings')}
-                returnKeyType="search"
-                maxFontSizeMultiplier={1.3}
-                style={styles.searchPillInput}
-              />
-              {homeQuery ? (
-                <Pressable onPress={() => setHomeQuery('')} hitSlop={8} accessibilityRole="button" accessibilityLabel={tx('Clear search')}>
-                  <X size={17} color={md3.onSurfaceVariant} />
+          {/* Floating pill search bar + in-place filter bottom-sheet button */}
+          <View style={styles.searchBlock}>
+            <Row gap={10} style={styles.padH}>
+              <View style={styles.searchPill}>
+                <Search size={19} color={md3.onSurfaceVariant} strokeWidth={2} />
+                <TextInput
+                  value={homeQuery}
+                  onChangeText={setHomeQuery}
+                  placeholder={tx('Search patients, bookings...')}
+                  placeholderTextColor={md3.outline}
+                  accessibilityLabel={tx('Search bookings')}
+                  returnKeyType="search"
+                  maxFontSizeMultiplier={1.3}
+                  style={styles.searchPillInput}
+                />
+                {homeQuery ? (
+                  <Pressable onPress={() => setHomeQuery('')} hitSlop={8} accessibilityRole="button" accessibilityLabel={tx('Clear search')}>
+                    <X size={17} color={md3.onSurfaceVariant} />
+                  </Pressable>
+                ) : null}
+              </View>
+              <Pressable
+                onPress={openFilterSheet}
+                accessibilityRole="button"
+                accessibilityLabel={
+                  activeFilterCount > 0
+                    ? tx('Filter bookings ({{n}} active)', { n: activeFilterCount })
+                    : tx('Filter bookings')
+                }
+                style={({ pressed }) => [
+                  styles.filterCircle,
+                  activeFilterCount > 0 && styles.filterCircleActive,
+                  pressed && styles.pressed,
+                ]}>
+                <Sliders
+                  size={20}
+                  color={activeFilterCount > 0 ? md3.onPrimary : md3.primary}
+                  strokeWidth={2.1}
+                />
+                {activeFilterCount > 0 ? (
+                  <View style={styles.filterCountBadge}>
+                    <T size={9.5} weight={700} color={colors.white} maxFontSizeMultiplier={1} style={styles.tabular}>
+                      {activeFilterCount}
+                    </T>
+                  </View>
+                ) : null}
+              </Pressable>
+            </Row>
+
+            {activeFilterCount > 0 ? (
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.activeFilterStrip}>
+                {homeUrgentOnly ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => setHomeUrgentOnly(false)}
+                    style={({ pressed }) => [styles.activeFilterPill, styles.activeFilterPillUrgent, pressed && styles.pressed]}>
+                    <T size={12} weight={600} color={colors.white}>
+                      {tx('Urgent')}
+                    </T>
+                    <X size={13} color={colors.white} strokeWidth={2.4} />
+                  </Pressable>
+                ) : null}
+                {homePayment !== 'all' ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => setHomePayment('all')}
+                    style={({ pressed }) => [styles.activeFilterPill, pressed && styles.pressed]}>
+                    <T size={12} weight={600} color={md3.primary}>
+                      {homePayment === 'online' ? tx('Online') : tx('COD')}
+                    </T>
+                    <X size={13} color={md3.primary} strokeWidth={2.4} />
+                  </Pressable>
+                ) : null}
+                {homeSort !== 'default' ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => setHomeSort('default')}
+                    style={({ pressed }) => [styles.activeFilterPill, pressed && styles.pressed]}>
+                    <T size={12} weight={600} color={md3.primary}>
+                      {homeSort === 'amount' ? tx('Highest amount') : tx('Nearest first')}
+                    </T>
+                    <X size={13} color={md3.primary} strokeWidth={2.4} />
+                  </Pressable>
+                ) : null}
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={resetAllFilters}
+                  style={({ pressed }) => [styles.clearFilterLink, pressed && styles.pressed]}>
+                  <T size={12} weight={600} color={md3.onSurfaceVariant}>
+                    {tx('Clear all')}
+                  </T>
                 </Pressable>
-              ) : null}
-            </View>
-            <Pressable
-              onPress={() => router.push('/choose-services')}
-              accessibilityRole="button"
-              accessibilityLabel={tx('My services')}
-              style={({ pressed }) => [styles.filterCircle, pressed && styles.pressed]}>
-              <Sliders size={20} color={md3.primary} strokeWidth={2} />
-            </Pressable>
-          </Row>
+              </ScrollView>
+            ) : null}
+          </View>
 
           {/* Signature Trust Blue -> Aqua feature banner (zero random KPI bars) */}
           <View style={styles.padH}>
@@ -963,6 +1102,162 @@ export function Today() {
           </T>
         </DashboardContent>
       </ScrollView>
+
+      {/* In-place Filter Bottom Sheet */}
+      <Modal
+        visible={filterOpen}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setFilterOpen(false)}>
+        <View style={styles.sheetOverlay}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={tx('Close filter')}
+            style={styles.sheetBackdrop}
+            onPress={() => setFilterOpen(false)}
+          />
+          <View
+            style={[
+              styles.sheetCard,
+              dark && styles.detailCardDark,
+              { paddingBottom: Math.max(insets.bottom, md3Space.md) + md3Space.sm },
+            ]}>
+            <View style={styles.sheetHandle} />
+            <Row style={styles.sheetHeader}>
+              <T size={18} weight={700} color={md3.onSurface} style={styles.fill}>
+                {tx('Filter bookings')}
+              </T>
+              {draftUrgent || draftPayment !== 'all' || draftSort !== 'default' ? (
+                <Pressable
+                  accessibilityRole="button"
+                  hitSlop={8}
+                  onPress={() => {
+                    setDraftUrgent(false);
+                    setDraftPayment('all');
+                    setDraftSort('default');
+                  }}>
+                  <T size={13.5} weight={600} color={md3.primary}>
+                    {tx('Reset')}
+                  </T>
+                </Pressable>
+              ) : null}
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={tx('Close')}
+                onPress={() => setFilterOpen(false)}
+                style={({ pressed }) => [styles.sheetCloseBtn, pressed && styles.pressed]}>
+                <X size={18} color={md3.onSurfaceVariant} strokeWidth={2.2} />
+              </Pressable>
+            </Row>
+
+            {/* Priority */}
+            <View style={styles.sheetGroup}>
+              <T size={13} weight={700} color={md3.onSurfaceVariant}>
+                {tx('Priority')}
+              </T>
+              <Row gap={8}>
+                {([
+                  { label: tx('All'), value: false },
+                  { label: tx('Urgent only'), value: true },
+                ] as const).map(opt => {
+                  const on = draftUrgent === opt.value;
+                  return (
+                    <Pressable
+                      key={String(opt.value)}
+                      accessibilityRole="radio"
+                      accessibilityState={{ checked: on }}
+                      onPress={() => setDraftUrgent(opt.value)}
+                      style={({ pressed }) => [
+                        styles.sheetChip,
+                        on && (opt.value ? styles.sheetChipUrgent : styles.sheetChipOn),
+                        pressed && styles.pressed,
+                      ]}>
+                      <T size={13.5} weight={600} color={on ? colors.white : md3.onSurface}>
+                        {opt.label}
+                      </T>
+                    </Pressable>
+                  );
+                })}
+              </Row>
+            </View>
+
+            {/* Payment mode */}
+            <View style={styles.sheetGroup}>
+              <T size={13} weight={700} color={md3.onSurfaceVariant}>
+                {tx('Payment mode')}
+              </T>
+              <Row gap={8} style={styles.wrap}>
+                {([
+                  { id: 'all', label: tx('All') },
+                  { id: 'online', label: tx('Online') },
+                  { id: 'cod', label: tx('COD') },
+                ] as const).map(opt => {
+                  const on = draftPayment === opt.id;
+                  return (
+                    <Pressable
+                      key={opt.id}
+                      accessibilityRole="radio"
+                      accessibilityState={{ checked: on }}
+                      onPress={() => setDraftPayment(opt.id)}
+                      style={({ pressed }) => [
+                        styles.sheetChip,
+                        on && styles.sheetChipOn,
+                        pressed && styles.pressed,
+                      ]}>
+                      <T size={13.5} weight={600} color={on ? md3.onPrimary : md3.onSurface}>
+                        {opt.label}
+                      </T>
+                    </Pressable>
+                  );
+                })}
+              </Row>
+            </View>
+
+            {/* Sort by */}
+            <View style={styles.sheetGroup}>
+              <T size={13} weight={700} color={md3.onSurfaceVariant}>
+                {tx('Sort by')}
+              </T>
+              <Row gap={8} style={styles.wrap}>
+                {([
+                  { id: 'default', label: tx('Default') },
+                  { id: 'amount', label: tx('Highest amount') },
+                  { id: 'distance', label: tx('Nearest first') },
+                ] as const).map(opt => {
+                  const on = draftSort === opt.id;
+                  return (
+                    <Pressable
+                      key={opt.id}
+                      accessibilityRole="radio"
+                      accessibilityState={{ checked: on }}
+                      onPress={() => setDraftSort(opt.id)}
+                      style={({ pressed }) => [
+                        styles.sheetChip,
+                        on && styles.sheetChipOn,
+                        pressed && styles.pressed,
+                      ]}>
+                      <T size={13.5} weight={600} color={on ? md3.onPrimary : md3.onSurface}>
+                        {opt.label}
+                      </T>
+                    </Pressable>
+                  );
+                })}
+              </Row>
+            </View>
+
+            <Pressable
+              accessibilityRole="button"
+              onPress={applyFilterSheet}
+              style={({ pressed }) => [styles.sheetApplyBtn, pressed && styles.pressed]}>
+              <T size={15} weight={700} color={md3.onPrimary}>
+                {draftMatchCount === 1
+                  ? tx('Show 1 booking')
+                  : tx('Show {{n}} bookings', { n: draftMatchCount })}
+              </T>
+            </Pressable>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -2017,7 +2312,7 @@ export function BookingDetail() {
             {/* Pickup location + landmark */}
             {booking.pickupAddress ? (
               <Row gap={10} style={[styles.dispatchRow, styles.topAlign]}>
-                <View style={[styles.dispatchIconWell, { backgroundColor: dark ? '#163A3B' : hh24Brand.aquaSoft }]}>
+                <View style={[styles.dispatchIconWell, { backgroundColor: dark ? '#0D2928' : hh24Brand.aquaSoft }]}>
                   <MapPin size={16} color={dark ? '#5EC4BC' : '#0E6B64'} strokeWidth={2.2} />
                 </View>
                 <View style={styles.fill}>
@@ -2503,6 +2798,7 @@ const styles = themed(() => ({
     color: md3.onSurface,
     padding: 0,
   },
+  searchBlock: { gap: md3Space.xs },
   filterCircle: {
     width: 48,
     height: 48,
@@ -2512,7 +2808,96 @@ const styles = themed(() => ({
     borderColor: md3.outlineVariant,
     alignItems: 'center',
     justifyContent: 'center',
+    position: 'relative',
     ...md3Elevation.level1,
+  },
+  filterCircleActive: {
+    backgroundColor: md3.primary,
+    borderColor: md3.primary,
+  },
+  filterCountBadge: {
+    position: 'absolute',
+    top: -2,
+    right: -2,
+    minWidth: 18,
+    height: 18,
+    paddingHorizontal: 4,
+    borderRadius: 9,
+    backgroundColor: '#C62828',
+    borderWidth: 1.5,
+    borderColor: md3.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  activeFilterStrip: { paddingHorizontal: md3Space.md, gap: md3Space.xs, alignItems: 'center' },
+  activeFilterPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    minHeight: 30,
+    paddingHorizontal: 11,
+    borderRadius: md3Shape.full,
+    backgroundColor: md3.primaryContainer,
+  },
+  activeFilterPillUrgent: { backgroundColor: '#C62828' },
+  clearFilterLink: { paddingHorizontal: 8, paddingVertical: 6 },
+  sheetOverlay: {
+    flex: 1,
+    justifyContent: 'flex-end',
+  },
+  sheetBackdrop: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    left: 0,
+    right: 0,
+    backgroundColor: 'rgba(0, 0, 0, 0.45)',
+  },
+  sheetCard: {
+    backgroundColor: md3.surfaceContainerLowest,
+    borderTopLeftRadius: md3Shape.extraLarge,
+    borderTopRightRadius: md3Shape.extraLarge,
+    paddingHorizontal: md3Space.lg,
+    paddingTop: md3Space.sm,
+    gap: md3Space.lg,
+    boxShadow: '0 -8px 28px rgba(0, 0, 0, 0.22)',
+  },
+  sheetHandle: {
+    alignSelf: 'center',
+    width: 40,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: md3.outlineVariant,
+  },
+  sheetHeader: { alignItems: 'center', gap: md3Space.sm },
+  sheetCloseBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: md3.surfaceContainer,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  sheetGroup: { gap: md3Space.xs + 2 },
+  sheetChip: {
+    minHeight: 40,
+    paddingHorizontal: md3Space.md,
+    borderRadius: md3Shape.full,
+    borderCurve: 'continuous',
+    backgroundColor: md3.surfaceContainer,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  sheetChipOn: { backgroundColor: md3.primary },
+  sheetChipUrgent: { backgroundColor: '#C62828' },
+  sheetApplyBtn: {
+    minHeight: 50,
+    borderRadius: md3Shape.full,
+    borderCurve: 'continuous',
+    backgroundColor: md3.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: md3Space.xs,
   },
   featureBanner: {
     borderRadius: md3Shape.largeIncreased,
@@ -2947,7 +3332,7 @@ const styles = themed(() => ({
     boxShadow: '0 4px 12px rgba(0, 0, 0, 0.30)',
   },
   stepCardWrap: {
-    backgroundColor: colors.surface,
+    backgroundColor: md3.surfaceContainerLowest,
     borderRadius: md3Shape.largeIncreased,
     borderCurve: 'continuous',
     overflow: 'hidden',
