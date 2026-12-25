@@ -79,12 +79,14 @@ export type Service = {
   waitingPerHour?: number;
 };
 
-export type StaffRole = 'Delivery rider' | 'Phlebotomist' | 'Driver' | 'Paramedic' | 'Desk staff';
+export type BuiltInStaffRole = 'Delivery rider' | 'Phlebotomist' | 'Driver' | 'Paramedic' | 'Desk staff';
+export type StaffRole = BuiltInStaffRole | (string & {});
 export type Person = {
   id: string;
   name: string;
   role?: StaffRole;
   phone?: string;
+  emergencyContact?: string;
   status?: 'available' | 'on_task' | 'off_duty';
   codHeld?: number;
   codLimit?: number;
@@ -93,7 +95,22 @@ export type Person = {
   rating?: number;
   vehicleReg?: string;
   invited?: boolean;
-  docs?: { dl?: boolean; rc?: boolean; insurance?: boolean; police?: boolean };
+  /** Partner-issued Rider app login ID (e.g. HH-IMRAN42). */
+  loginId?: string;
+  /** Partner-set initial/temporary password (UI/UX demo only — hash on server later). */
+  loginPassword?: string;
+  /** Whether the staff member is allowed to sign in to the Rider app right now. */
+  loginActive?: boolean;
+  /** True once the partner shared the current ID & password with the staff member. */
+  credentialsShared?: boolean;
+  /** Required Driving Licence metadata & uploaded photo URI. */
+  dlNumber?: string;
+  dlExpiry?: string;
+  dlUri?: string;
+  /** Required Aadhaar Card metadata & uploaded photo URI. */
+  aadhaarNumber?: string;
+  aadhaarUri?: string;
+  docs?: { dl?: boolean; aadhaar?: boolean; rc?: boolean; insurance?: boolean; police?: boolean };
 };
 
 export type Branch = {
