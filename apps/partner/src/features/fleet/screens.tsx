@@ -9,6 +9,7 @@ import { inr } from '@core/rules';
 import { Plus } from '../../components/icons';
 import { PartnerScreen } from '../../components/PartnerUI';
 import type { Vehicle } from '../../categories/registry';
+import { digitsOnly, vehicleRegError } from '../../engines/checks';
 import { useStore } from '../../lib/store';
 
 const TYPES: Vehicle['type'][] = ['Regular', 'AC', 'ICU'];
@@ -29,8 +30,11 @@ export function Fleet() {
   const [base, setBase] = useState('800');
   const [perKm, setPerKm] = useState('25');
 
+  const regError = vehicleRegError(reg, vehicles);
+  const ok = !regError && /[A-Z]{2}/.test(driver) && Number(base) > 0 && Number(perKm) > 0;
+
   const addVehicle = () => {
-    if (!reg.trim() || !driver.trim()) {
+    if (!ok) {
       return;
     }
     const v: Vehicle = {
@@ -39,8 +43,8 @@ export function Fleet() {
       type,
       status: 'available',
       driverName: driver.trim().toUpperCase(),
-      base: Number(base) || 800,
-      perKm: Number(perKm) || 25,
+      base: Number(base),
+      perKm: Number(perKm),
       waitingPerHour: 250,
       rcValid: true,
       insuranceValid: true,
@@ -124,6 +128,7 @@ export function Fleet() {
             autoCapitalize="characters"
             placeholder="GJ-06-EF-9012"
             value={reg}
+            error={reg.length > 3 && regError ? tx(regError) : undefined}
             onChangeText={v => setReg(v.toUpperCase())}
             style={styles.fill}
           />
@@ -138,10 +143,10 @@ export function Fleet() {
         </Row>
         <Choices items={TYPES.map(t => ({ id: t, title: t }))} value={[type]} onChange={setType} />
         <Row gap={8} style={styles.topAlign}>
-          <Field label={tx('Base (₹)')} keyboardType="number-pad" value={base} onChangeText={setBase} style={styles.fill} />
-          <Field label={tx('Per km (₹)')} keyboardType="number-pad" value={perKm} onChangeText={setPerKm} style={styles.fill} />
+          <Field label={tx('Base (₹)')} keyboardType="number-pad" value={base} maxLength={5} error={Number(base) > 0 ? undefined : tx('Enter an amount above ₹0')} onChangeText={v => setBase(digitsOnly(v))} style={styles.fill} />
+          <Field label={tx('Per km (₹)')} keyboardType="number-pad" value={perKm} maxLength={4} error={Number(perKm) > 0 ? undefined : tx('Enter an amount above ₹0')} onChangeText={v => setPerKm(digitsOnly(v))} style={styles.fill} />
         </Row>
-        <Button icon={Plus} title={tx('Add vehicle')} disabled={!reg.trim() || !driver.trim()} onPress={addVehicle} />
+        <Button icon={Plus} title={tx('Add vehicle')} disabled={!ok} onPress={addVehicle} />
       </Section>
     </PartnerScreen>
   );

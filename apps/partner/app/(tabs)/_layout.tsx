@@ -150,7 +150,7 @@ function PartnerTabBar({
                   {item.alert ? <View style={styles.dot} /> : null}
                   {item.badge ? (
                     <View style={styles.badge}>
-                      <T size={9.5} weight={700} color={md3.onError} maxFontSizeMultiplier={1}>
+                      <T size={9.5} weight={700} color="#FFFFFF" maxFontSizeMultiplier={1}>
                         {item.badge > 9 ? '9+' : item.badge}
                       </T>
                     </View>
@@ -276,7 +276,7 @@ const styles = themed(() => ({
     height: 15,
     borderRadius: md3Shape.full,
     paddingHorizontal: 3.5,
-    backgroundColor: hh24Brand.coral,
+    backgroundColor: '#C62828',
     alignItems: 'center',
     justifyContent: 'center',
   },

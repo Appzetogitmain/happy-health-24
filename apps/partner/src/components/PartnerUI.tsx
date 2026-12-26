@@ -1,5 +1,6 @@
-import React, { memo, useCallback, useState } from 'react';
-import { Image, Pressable, ScrollView, StatusBar, useWindowDimensions, View, type StyleProp, type ViewStyle } from 'react-native';
+import React, { memo, useCallback, useEffect, useState } from 'react';
+import { Image, Pressable, ScrollView, StatusBar, StyleSheet, useWindowDimensions, View, type StyleProp, type ViewStyle } from 'react-native';
+import Svg, { Path } from 'react-native-svg';
 import { router, useCanGoBack, useFocusEffect, usePathname } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors, isDark, themed } from '@shared/theme';
@@ -29,7 +30,7 @@ import { docState, isoDay, maskDate, parseDate, type Doc, type DocSpec, type Doc
 import type { Booking, Work } from '../engines/flow';
 import { categories } from '../categories/registry';
 import { listingHidden, openDisputesCount, useStore } from '../lib/store';
-import { md3, md3Breakpoints, md3Shape, md3Space, windowClassOf, type WindowClass } from '../theme/md3';
+import { md3, md3Breakpoints, md3Elevation, md3Shape, md3Space, windowClassOf, type WindowClass } from '../theme/md3';
 import {
   CalendarClock,
   CalendarDays,
@@ -309,6 +310,71 @@ export const PartnerSidebar = memo(function PartnerSidebar() {
   );
 });
 
+// ---------------------------------------------------------------- Subtle Decorative Navbar Background
+
+/**
+ * Crisp white dashboard navbar backdrop featuring bold, sculpted diagonal HH24
+ * colour-block swooshes (Ice Aqua, Aqua, Trust Blue) anchored in the right corner.
+ * Keeps the left title zone pure white for maximum legibility with zero overlap.
+ */
+export const NavbarBgPattern = memo(function NavbarBgPattern({
+  rounded = false,
+}: {
+  rounded?: boolean;
+}) {
+  const dark = isDark();
+  const softAqua = dark ? '#163D42' : '#CBECE9';
+  const aqua = dark ? '#2E8B84' : '#55B8B0';
+  const trustBlue = dark ? '#1C6E8A' : '#176B87';
+
+  return (
+    <View
+      style={[
+        StyleSheet.absoluteFill,
+        styles.navPatternWrap,
+        rounded && styles.navPatternRounded,
+      ]}
+      pointerEvents="none"
+      aria-hidden>
+      <Svg
+        width="100%"
+        height="100%"
+        viewBox="0 0 400 104"
+        preserveAspectRatio="xMaxYMax slice">
+        {/* Layer 1: Wide soft Ice-Aqua sweeping curve rising smoothly from center-bottom to top-right */}
+        <Path
+          d="M172,104 C228,88 266,28 346,0 L400,0 L400,104 Z"
+          fill={softAqua}
+          fillOpacity={dark ? 0.8 : 0.72}
+        />
+
+        {/* Layer 2: Crisp vibrant Aqua curved ribbon */}
+        <Path
+          d="M238,104 C288,88 318,36 392,0 L400,0 L400,104 Z"
+          fill={aqua}
+          fillOpacity={dark ? 0.55 : 0.62}
+        />
+
+        {/* Layer 3: Bold Trust Blue sculpted corner swoosh */}
+        <Path
+          d="M306,104 C344,88 370,52 400,22 L400,104 Z"
+          fill={trustBlue}
+          fillOpacity={dark ? 0.75 : 0.92}
+        />
+
+        {/* Clean thin accent line skimming the left outer curve */}
+        <Path
+          d="M158,104 C216,88 256,28 336,0"
+          fill="none"
+          stroke={aqua}
+          strokeWidth={1.6}
+          strokeOpacity={dark ? 0.45 : 0.42}
+        />
+      </Svg>
+    </View>
+  );
+});
+
 // ---------------------------------------------------------------- MD3 Small Top App Bar (64dp)
 
 /** Material 3 Small Top App Bar (64dp height, surface background, full-pill controls, 48dp touch targets). */
@@ -338,8 +404,9 @@ export const PartnerTopBar = memo(function PartnerTopBar({
 
   return (
     <View style={styles.topBar}>
-      <View style={styles.fill}>
-        <T size={18} weight={600} color={md3.onSurface} numberOfLines={1} accessibilityRole="header">
+      <NavbarBgPattern />
+      <View style={[styles.fill, styles.topBarLayer]}>
+        <T size={18} weight={700} color={md3.onSurface} numberOfLines={1} accessibilityRole="header">
           {title}
         </T>
         {subtitle ? (
@@ -348,7 +415,7 @@ export const PartnerTopBar = memo(function PartnerTopBar({
           </T>
         ) : null}
       </View>
-      <Row gap={md3Space.xs}>
+      <Row gap={md3Space.xs} style={styles.topBarLayer}>
         {right}
         <Pressable
           onPress={() => set(prev => ({ online: prev.online === false }))}
@@ -357,7 +424,7 @@ export const PartnerTopBar = memo(function PartnerTopBar({
           accessibilityLabel={tx('Online status')}
           style={({ pressed }) => [styles.onlineChip, online ? styles.onlineChipOn : styles.onlineChipOff, pressed && styles.pressed]}>
           <View style={[styles.statusDot, { backgroundColor: online ? colors.green : md3.outline }]} />
-          <T size={12.5} weight={600} color={online ? colors.good : md3.onSurfaceVariant}>
+          <T size={12.5} weight={700} color={online ? colors.good : md3.onSurfaceVariant}>
             {online ? tx('Online') : tx('Offline')}
           </T>
         </Pressable>
@@ -573,11 +640,13 @@ export function PhotoDropzone({
   label,
   hint,
   uri,
+  contextLabel,
   onChange,
 }: {
   label: string;
   hint?: string;
   uri?: string;
+  contextLabel?: string;
   onChange: (uri: string) => void;
 }) {
   const tx = useTx();
@@ -621,8 +690,22 @@ export function PhotoDropzone({
         </Pressable>
       )}
       <Row gap={md3Space.xs}>
-        <Button small kind="outline" icon={Camera} title={tx('Camera')} onPress={() => pickPhoto('camera', onChange)} style={styles.fill} />
-        <Button small kind="outline" icon={Upload} title={tx('Gallery')} onPress={() => pickPhoto('gallery', onChange)} style={styles.fill} />
+        <Button
+          small
+          kind="outline"
+          icon={Camera}
+          title={tx('Camera')}
+          onPress={() => pickPhoto('camera', onChange)}
+          style={styles.fill}
+        />
+        <Button
+          small
+          kind="outline"
+          icon={Upload}
+          title={tx('Gallery')}
+          onPress={() => pickPhoto('gallery', onChange)}
+          style={styles.fill}
+        />
       </Row>
     </View>
   );
@@ -649,13 +732,25 @@ function DocumentCard({
   const tx = useTx();
   const saved = doc?.expires?.split('-').reverse().join('/') ?? '';
   const [date, setDate] = useState(saved);
+  useEffect(() => {
+    setDate(saved);
+  }, [saved]);
+
   const state = docState(spec, doc);
-  const [badgeText, tone] =
-    review?.status === 'rejected'
-      ? ['Rejected', 'bad' as Tone]
+  // Expiry and rejection always take precedence over an old approval.
+  const [badgeText, tone]: [string, Tone] =
+    state === 'expired'
+      ? ['Expired', 'bad']
+      : review?.status === 'rejected'
+      ? ['Rejected', 'bad']
+      : state === 'soon'
+      ? ['Expires soon', 'warn']
       : review?.status === 'approved'
-      ? ['Approved', 'ok' as Tone]
+      ? ['Approved', 'ok']
+      : review?.status === 'pending' && doc?.uri
+      ? ['Pending review', 'info']
       : docBadge[state];
+
   const parsed = parseDate(date);
   const left = parsed ? daysUntil(parsed) : null;
   const expiryHint =
@@ -672,7 +767,7 @@ function DocumentCard({
   return (
     <Section style={styles.docSection}>
       <Row>
-        <IconBox icon={FileCheck} tone={tone === 'warn' ? 'warn' : tone === 'bad' ? 'bad' : 'ok'} box={40} />
+        <IconBox icon={FileCheck} tone={tone === 'warn' ? 'warn' : tone === 'bad' ? 'bad' : tone === 'info' ? 'info' : 'ok'} box={40} />
         <View style={styles.fill}>
           <T size={14} weight={600} color={md3.onSurface}>
             {tx(spec.title)}
@@ -686,7 +781,12 @@ function DocumentCard({
       {review?.status === 'rejected' ? (
         <Note tone="bad" text={review.reason ?? tx('Please upload a clearer photo to resubmit.')} />
       ) : null}
-      <PhotoDropzone label={tx('Photo of the document')} uri={doc?.uri} onChange={uri => onChange({ ...doc, uri })} />
+      <PhotoDropzone
+        label={tx('Photo of the document')}
+        contextLabel={tx(spec.title)}
+        uri={doc?.uri}
+        onChange={uri => onChange({ ...doc, uri })}
+      />
       {spec.expires ? (
         <Field
           label={tx('{{title}}: valid until', { title: spec.title })}
@@ -698,7 +798,15 @@ function DocumentCard({
           onChangeText={v => {
             const masked = maskDate(v);
             setDate(masked);
-            onChange({ ...doc, expires: parseDate(masked) ?? undefined });
+            // Only commit complete valid dates (or explicit full clear) so editing never wipes saved expiry.
+            if (masked === '') {
+              onChange({ ...doc, expires: undefined });
+            } else {
+              const nextIso = parseDate(masked);
+              if (nextIso) {
+                onChange({ ...doc, expires: nextIso });
+              }
+            }
           }}
         />
       ) : null}
@@ -897,10 +1005,19 @@ const styles = themed(() => ({
     paddingHorizontal: md3Space.xs,
   },
 
-  // MD3 Small Top App Bar (64dp)
+  // White Top App Bar with bold HH24 corner swooshes (desktop)
+  navPatternWrap: { overflow: 'hidden' },
+  navPatternRounded: {
+    borderBottomLeftRadius: 26,
+    borderBottomRightRadius: 26,
+    borderCurve: 'continuous',
+  },
+  topBarLayer: { zIndex: 1 },
   topBar: {
-    height: 64,
-    backgroundColor: md3.surface,
+    height: 68,
+    position: 'relative',
+    overflow: 'hidden',
+    backgroundColor: md3.surfaceContainerLowest,
     borderBottomWidth: 1,
     borderBottomColor: md3.outlineVariant,
     flexDirection: 'row',
@@ -912,31 +1029,34 @@ const styles = themed(() => ({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    height: 40,
+    height: 38,
     paddingHorizontal: md3Space.md,
     borderRadius: md3Shape.full,
     borderWidth: 1,
   },
   onlineChipOn: { backgroundColor: colors.greenTint, borderColor: colors.good },
-  onlineChipOff: { backgroundColor: md3.surfaceContainerHigh, borderColor: md3.outline },
+  onlineChipOff: { backgroundColor: md3.surfaceContainerLowest, borderColor: md3.outlineVariant },
   navIconBtn: {
     width: 40,
     height: 40,
     borderRadius: md3Shape.full,
-    backgroundColor: md3.surfaceContainerHigh,
+    backgroundColor: md3.surfaceContainerLowest,
+    borderWidth: 1,
+    borderColor: md3.outlineVariant,
     alignItems: 'center',
     justifyContent: 'center',
+    ...md3Elevation.level1,
   },
   navIconDot: {
     position: 'absolute',
-    top: 8,
-    right: 8,
+    top: 7,
+    right: 7,
     width: 8,
     height: 8,
     borderRadius: 4,
     backgroundColor: md3.error,
     borderWidth: 1.5,
-    borderColor: md3.surfaceContainerHigh,
+    borderColor: md3.surfaceContainerLowest,
   },
   avatarChip: {
     flexDirection: 'row',
@@ -946,8 +1066,11 @@ const styles = themed(() => ({
     paddingLeft: 4,
     paddingRight: md3Space.sm + 2,
     borderRadius: md3Shape.full,
-    backgroundColor: md3.surfaceContainerHigh,
+    backgroundColor: md3.surfaceContainerLowest,
+    borderWidth: 1,
+    borderColor: md3.outlineVariant,
     maxWidth: 180,
+    ...md3Elevation.level1,
   },
   avatarCircle: {
     width: 32,
