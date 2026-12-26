@@ -19,7 +19,7 @@
         "backgroundColor": "#FFFFFF"
       },
       "permissions": [
-        "CAMERA"
+        "android.permission.CAMERA"
       ],
       "blockedPermissions": [
         "android.permission.READ_EXTERNAL_STORAGE",
@@ -51,6 +51,16 @@
     ],
     "experiments": {
       "tsconfigPaths": false
+    },
+    "extra": {
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "projectId": "487711ee-c969-4a35-a2bb-e2b4877ba7ee"
+      }
     }
   }
 }

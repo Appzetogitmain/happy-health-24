@@ -22,15 +22,12 @@ apps/*/ios/
 keystore.properties
 credentials/
 local.properties
-.env
-.env.*
 !.env.example
 
 # Editors and systems
 .DS_Store
 Thumbs.db
 .idea/
-.vscode/
 *.log
 __pycache__/
 
@@ -41,3 +38,4 @@ docs/design/canvas-source/
 # Generated
 *.tsbuildinfo
 .expo/
+config.bat
