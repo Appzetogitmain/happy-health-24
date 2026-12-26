@@ -79,12 +79,14 @@ export type Service = {
   waitingPerHour?: number;
 };
 
-export type StaffRole = 'Delivery rider' | 'Phlebotomist' | 'Driver' | 'Paramedic' | 'Desk staff';
+export type BuiltInStaffRole = 'Delivery rider' | 'Phlebotomist' | 'Driver' | 'Paramedic' | 'Desk staff';
+export type StaffRole = BuiltInStaffRole | (string & {});
 export type Person = {
   id: string;
   name: string;
   role?: StaffRole;
   phone?: string;
+  emergencyContact?: string;
   status?: 'available' | 'on_task' | 'off_duty';
   codHeld?: number;
   codLimit?: number;
@@ -93,7 +95,22 @@ export type Person = {
   rating?: number;
   vehicleReg?: string;
   invited?: boolean;
-  docs?: { dl?: boolean; rc?: boolean; insurance?: boolean; police?: boolean };
+  /** Partner-issued Rider app login ID (e.g. HH-IMRAN42). */
+  loginId?: string;
+  /** Partner-set initial/temporary password (UI/UX demo only — hash on server later). */
+  loginPassword?: string;
+  /** Whether the staff member is allowed to sign in to the Rider app right now. */
+  loginActive?: boolean;
+  /** True once the partner shared the current ID & password with the staff member. */
+  credentialsShared?: boolean;
+  /** Required Driving Licence metadata & uploaded photo URI. */
+  dlNumber?: string;
+  dlExpiry?: string;
+  dlUri?: string;
+  /** Required Aadhaar Card metadata & uploaded photo URI. */
+  aadhaarNumber?: string;
+  aadhaarUri?: string;
+  docs?: { dl?: boolean; aadhaar?: boolean; rc?: boolean; insurance?: boolean; police?: boolean };
 };
 
 export type Branch = {
@@ -157,6 +174,15 @@ export type ReviewItem = {
   comment: string;
   date: string;
   reply?: string;
+  serviceLabel?: string;
+  replyAt?: string;
+  reportedReason?: string;
+  reportedAt?: string;
+};
+
+export type DisputeAttachment = {
+  uri: string;
+  label?: string;
 };
 
 export type DisputeItem = {
@@ -167,7 +193,14 @@ export type DisputeItem = {
   reason: string;
   status: 'open' | 'under_review' | 'resolved';
   partnerReply?: string;
+  partnerReplyAt?: string;
   attachmentUri?: string;
+  attachments?: DisputeAttachment[];
+  raisedAt?: string;
+  dueBy?: string;
+  checklist?: string[];
+  resolutionNote?: string;
+  demoPreview?: boolean;
 };
 
 export type SupportTicket = {
@@ -191,6 +224,10 @@ export type PromoAd = {
   cta: 'Book now' | 'Order now' | 'View offer';
   target: string;
   image: ServiceImageName;
+  /** Optional custom banner background color chosen by the partner in the Ad Studio. */
+  accentHex?: string;
+  /** Optional uploaded banner photo URI (replaces 3D illustration when set). */
+  photoUri?: string;
   price: number;
   status: 'approved' | 'pending' | 'rejected' | 'paused';
   reason?: string;
@@ -374,6 +411,7 @@ export const defaultReviews: ReviewItem[] = [
     rating: 5,
     comment: 'Prompt service and very clear explanation of reports.',
     date: '21 Dec 2026',
+    serviceLabel: 'Clinic visit',
   },
   {
     id: 'rv2',
@@ -382,7 +420,9 @@ export const defaultReviews: ReviewItem[] = [
     rating: 4,
     comment: 'Good experience overall, slight delay in morning slot.',
     date: '18 Dec 2026',
+    serviceLabel: 'Video consult',
     reply: 'Thank you for your feedback. We have added morning capacity.',
+    replyAt: '18 Dec 2026',
   },
 ];
 
@@ -394,6 +434,9 @@ export const defaultDisputes: DisputeItem[] = [
     amount: 528.6,
     reason: 'Patient reported a 25-minute wait past the booked window.',
     status: 'open',
+    raisedAt: '23 Dec 2026',
+    dueBy: '26 Dec 2026',
+    demoPreview: true,
   },
 ];
 

@@ -1,18 +1,15 @@
 import React, { useState } from 'react';
-import { Image, KeyboardAvoidingView, Pressable, ScrollView, View } from 'react-native';
-import { router } from 'expo-router';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Image, Pressable, ScrollView, View } from 'react-native';
+import { Redirect, router } from 'expo-router';
 import { useTx } from '@shared/i18n';
 import { colors, radius, space, themed } from '@shared/theme';
-import { Logo } from '@shared/components/Logo';
-import { PageBar } from '@shared/components/PageBar';
 import { Button, CheckRow, Chip, Divider, Field, Note, Row, Section, SectionTitle, ServiceImage, T, Tag } from '@shared/components/ui';
 import { Bar, Card, IconBox, KV, Radio, Steps } from '@shared/components/blocks';
 import { SampleMap } from '@shared/components/SampleMap';
 import { pickPhoto } from '@core/kit';
-import { cleanPhone, docState, inr, isPhone } from '@core/rules';
-import { ArrowRight, Building2, Check, ChevronRight, Clock4, Eye, EyeOff, Landmark, Languages, Lock, MapPin, Phone, Plus, ShieldCheck, User } from '../../components/icons';
-import { complianceSummary, DemoBanner, DocumentsList, formatPhoneDisplay, PartnerScreen, PhotoDropzone } from '../../components/PartnerUI';
+import { docState, inr } from '@core/rules';
+import { Building2, Check, ChevronRight, Clock4, Landmark, MapPin, Plus, ShieldCheck, User } from '../../components/icons';
+import { complianceSummary, DemoBanner, DocumentsList, PartnerScreen, PhotoDropzone } from '../../components/PartnerUI';
 import { M3Button, M3Card, M3TextField } from '../../components/MD3';
 import { md3, md3Elevation, md3Shape, md3Space } from '../../theme/md3';
 import { categories, CATEGORY_IDS, type CategoryId } from '../../categories/registry';
@@ -21,17 +18,12 @@ import { chooseCategory, PHOTOS_REQUIRED, useStore } from '../../lib/store';
 
 const next = () => router.replace('/');
 
-// ---------------------------------------------------------------- Basic registration (single fast step -> Dashboard!)
+// ---------------------------------------------------------------- Edit business details
 
 export function Business() {
   const { state, set } = useStore();
   const tx = useTx();
-  const insets = useSafeAreaInsets();
   const isEditing = !!state.business && state.verified;
-  const needsPhone = !state.verified;
-  const [phone, setPhone] = useState(state.phone ?? '');
-  const [password, setPassword] = useState('');
-  const [showPass, setShowPass] = useState(false);
   const [form, setForm] = useState({
     name: state.business?.name ?? '',
     owner: state.business?.owner ?? '',
@@ -45,39 +37,17 @@ export function Business() {
   const field = (key: 'name' | 'owner' | 'city' | 'address') => (v: string) =>
     setForm(f => ({ ...f, [key]: v.toUpperCase() }));
   const pinValid = /^\d{6}$/.test(form.pincode);
-  const passValid = !needsPhone || password.length >= 6;
-  const phoneOk = !needsPhone || isPhone(phone);
   const ok = Boolean(
-    phoneOk &&
-    passValid &&
     form.name.trim() &&
     form.owner.trim() &&
     form.address.trim() &&
     pinValid,
   );
 
-  const goLogin = () => {
-    set(() => ({ verified: false }));
-    router.replace('/login');
-  };
-
   const submit = () => {
-    set(() => ({
-      business: form,
-      ...(needsPhone ? { phone } : {}),
-      approved: true,
-      submitted: state.submitted,
-    }));
-    if (isEditing) {
-      router.back();
-    } else if (needsPhone) {
-      router.push({ pathname: '/otp', params: { phone } });
-    } else {
-      router.replace('/today');
-    }
+    set(() => ({ business: form, approved: true }));
+    router.back();
   };
-
-  const langCode = (state.language ?? 'en').toUpperCase();
 
   if (isEditing) {
     return (
@@ -205,181 +175,8 @@ export function Business() {
     );
   }
 
-  return (
-    <KeyboardAvoidingView behavior="padding" style={styles.regCanvas}>
-      <PageBar />
-      <View style={[styles.topLangRow, { paddingTop: Math.max(insets.top, 8) + 4 }]}>
-        <Pressable
-          onPress={() => router.push('/language')}
-          accessibilityRole="button"
-          accessibilityLabel={tx('Choose language')}
-          style={({ pressed }) => [styles.langPill, pressed && styles.pressed]}>
-          <Languages size={13} color={md3.onSurfaceVariant} strokeWidth={2} />
-          <T size={11.5} weight={600} color={md3.onSurface}>
-            {langCode}
-          </T>
-        </Pressable>
-      </View>
-
-      <View
-        style={[
-          styles.regFixed,
-          { paddingBottom: Math.max(insets.bottom, 14) },
-        ]}>
-        <View style={[styles.regLimit, styles.regCentered]}>
-          {/* Compact centered brand header */}
-          <View style={styles.brandCenter}>
-            <Row gap={10} style={styles.centerRow}>
-              <Logo size={38} />
-              <T size={24} weight={700} color={md3.onSurface} style={styles.heroHeading} accessibilityRole="header">
-                {tx('Registration')}
-              </T>
-            </Row>
-            <T size={13} color={md3.onSurfaceVariant} style={styles.centerText}>
-              {tx('Create your partner account')}
-            </T>
-          </View>
-
-          {/* Always-visible Sign in / Register pill switcher */}
-          <View style={styles.authToggle} accessibilityRole="radiogroup" accessibilityLabel={tx('Account mode')}>
-            <Pressable
-              onPress={goLogin}
-              accessibilityRole="radio"
-              accessibilityState={{ checked: false }}
-              accessibilityLabel={tx('Sign in')}
-              style={styles.authTab}>
-              <T size={13.5} weight={500} color={md3.onSurfaceVariant}>
-                {tx('Sign in')}
-              </T>
-            </Pressable>
-            <Pressable
-              accessibilityRole="radio"
-              accessibilityState={{ checked: true }}
-              accessibilityLabel={tx('Register')}
-              style={[styles.authTab, styles.authTabActive]}>
-              <T size={13.5} weight={600} color={md3.onSurface}>
-                {tx('Register')}
-              </T>
-            </Pressable>
-          </View>
-
-          {/* Compact non-scrolling inputs */}
-          <View style={styles.inputGroup}>
-            {needsPhone ? (
-              <M3TextField
-                variant="filled"
-                dense
-                label={tx('Mobile number')}
-                keyboardType="phone-pad"
-                prefixText="+91"
-                placeholder={tx('Mobile number')}
-                value={formatPhoneDisplay(phone)}
-                onChangeText={v => setPhone(cleanPhone(v))}
-                leading={<Phone size={16} color={isPhone(phone) ? md3.primary : md3.onSurfaceVariant} strokeWidth={1.9} />}
-                trailing={isPhone(phone) ? <Check size={16} color={colors.good} strokeWidth={2.5} /> : undefined}
-              />
-            ) : null}
-
-            {needsPhone ? (
-              <M3TextField
-                variant="filled"
-                dense
-                label={tx('Password')}
-                placeholder={tx('Password (min 6 chars)')}
-                value={password}
-                onChangeText={setPassword}
-                autoCapitalize="none"
-                secureTextEntry={!showPass}
-                leading={<Lock size={16} color={passValid ? md3.primary : md3.onSurfaceVariant} strokeWidth={1.9} />}
-                trailing={
-                  <Pressable
-                    onPress={() => setShowPass(p => !p)}
-                    hitSlop={8}
-                    accessibilityRole="button"
-                    accessibilityLabel={showPass ? tx('Hide password') : tx('Show password')}>
-                    {showPass ? (
-                      <EyeOff size={16} color={md3.onSurfaceVariant} strokeWidth={1.9} />
-                    ) : (
-                      <Eye size={16} color={md3.onSurfaceVariant} strokeWidth={1.9} />
-                    )}
-                  </Pressable>
-                }
-              />
-            ) : null}
-
-            <M3TextField
-              variant="filled"
-              dense
-              label={tx('Business or clinic name')}
-              value={form.name}
-              onChangeText={field('name')}
-              autoCapitalize="characters"
-              placeholder={tx('Business or clinic name')}
-              leading={<Building2 size={16} color={form.name.trim() ? md3.primary : md3.onSurfaceVariant} strokeWidth={1.9} />}
-              trailing={form.name.trim() ? <Check size={16} color={colors.good} strokeWidth={2.5} /> : undefined}
-            />
-
-            <M3TextField
-              variant="filled"
-              dense
-              label={tx('Owner or doctor name')}
-              value={form.owner}
-              onChangeText={field('owner')}
-              autoCapitalize="characters"
-              placeholder={tx('Owner or doctor name')}
-              leading={<User size={16} color={form.owner.trim() ? md3.primary : md3.onSurfaceVariant} strokeWidth={1.9} />}
-              trailing={form.owner.trim() ? <Check size={16} color={colors.good} strokeWidth={2.5} /> : undefined}
-            />
-
-            <Row gap={8} style={styles.topAlign}>
-              <M3TextField
-                variant="filled"
-                dense
-                label={tx('City')}
-                value={form.city}
-                onChangeText={field('city')}
-                autoCapitalize="characters"
-                placeholder={tx('City')}
-                style={styles.fill}
-              />
-              <M3TextField
-                variant="filled"
-                dense
-                label={tx('Pincode')}
-                keyboardType="number-pad"
-                maxLength={6}
-                placeholder={tx('Pincode')}
-                value={form.pincode}
-                onChangeText={pincode => setForm(f => ({ ...f, pincode: pincode.replace(/\D/g, '') }))}
-                trailing={pinValid ? <Check size={16} color={colors.good} strokeWidth={2.5} /> : undefined}
-                style={styles.fill}
-              />
-            </Row>
-
-            <M3TextField
-              variant="filled"
-              dense
-              label={tx('Full address')}
-              value={form.address}
-              onChangeText={field('address')}
-              autoCapitalize="characters"
-              placeholder={tx('Full address')}
-              leading={<MapPin size={16} color={form.address.trim() ? md3.primary : md3.onSurfaceVariant} strokeWidth={1.9} />}
-              trailing={form.address.trim() ? <Check size={16} color={colors.good} strokeWidth={2.5} /> : undefined}
-            />
-
-            <M3Button
-              icon={ArrowRight}
-              title={needsPhone ? tx('Continue to verify') : tx('Enter dashboard')}
-              disabled={!ok}
-              onPress={submit}
-              style={styles.primaryCta}
-            />
-          </View>
-        </View>
-      </View>
-    </KeyboardAvoidingView>
-  );
+  // A new partner gives these details on the login screen.
+  return <Redirect href="/login" />;
 }
 
 // ---------------------------------------------------------------- Legacy route compatibility: Category picker
@@ -399,7 +196,7 @@ export function Category() {
                 accessibilityRole="button"
                 accessibilityLabel={tx(cat.title)}
                 onPress={() => {
-                  set(() => chooseCategory(id, state.selectedCategories));
+                  set(s => chooseCategory(s, id));
                   router.replace('/today');
                 }}
                 style={({ pressed }) => [styles.catCard, pressed && styles.pressed]}>
@@ -801,51 +598,6 @@ const styles = themed(() => ({
     backgroundColor: colors.surface,
   },
   formGap: { gap: 12 },
-  regCanvas: { flex: 1, backgroundColor: md3.surfaceContainerLowest },
-  topLangRow: {
-    flexDirection: 'row',
-    justifyContent: 'flex-end',
-    paddingHorizontal: md3Space.lg,
-    paddingBottom: 4,
-  },
-  regLimit: { width: '100%', maxWidth: 520, alignSelf: 'center' },
-  regFixed: { flex: 1, justifyContent: 'center', paddingHorizontal: md3Space.lg },
-  regCentered: { gap: md3Space.sm + 2 },
-  brandCenter: { alignItems: 'center', gap: 4 },
-  centerRow: { justifyContent: 'center' },
-  centerText: { textAlign: 'center' },
-  heroHeading: { letterSpacing: -0.4 },
-  langPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: md3Shape.full,
-    borderCurve: 'continuous',
-    backgroundColor: md3.surfaceContainerLow,
-  },
-  authToggle: {
-    flexDirection: 'row',
-    padding: 3,
-    borderRadius: md3Shape.full,
-    borderCurve: 'continuous',
-    backgroundColor: md3.surfaceContainer,
-  },
-  authTab: {
-    flex: 1,
-    minHeight: 38,
-    borderRadius: md3Shape.full,
-    borderCurve: 'continuous',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  authTabActive: {
-    backgroundColor: md3.surfaceContainerLowest,
-    ...md3Elevation.level1,
-  },
-  inputGroup: { gap: md3Space.xs },
-  primaryCta: { marginTop: 4 },
   switchPrompt: { justifyContent: 'center', paddingTop: 4 },
   regFooter: { justifyContent: 'center', paddingTop: md3Space.md },
   regCard: {

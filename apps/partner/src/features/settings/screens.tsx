@@ -59,6 +59,7 @@ import { M3Button, M3Card, M3ListRow, M3SegmentedButtons } from '../../component
 import { hh24Brand, md3, md3Shape, md3Space } from '../../theme/md3';
 import { categories } from '../../categories/registry';
 import { PARTNER_PLANS } from '../../engines/money';
+import { digitsOnly, MAX_SLOT_MINUTES, MIN_SLOT_MINUTES } from '../../engines/checks';
 import { initial, listingHidden, openDisputesCount, useStore, type ThemeChoice } from '../../lib/store';
 
 // ---------------------------------------------------------------- elder-friendly account row
@@ -117,7 +118,7 @@ function AccountRow({
       : badgeTone === 'warn'
       ? { bg: dark ? '#4B3412' : hh24Brand.amberSoft, fg: dark ? '#FFE2B0' : '#8A5300' }
       : badgeTone === 'ok'
-      ? { bg: dark ? '#163A3B' : hh24Brand.aquaSoft, fg: dark ? '#C8ECE9' : '#0E5E58' }
+      ? { bg: dark ? '#0D2928' : hh24Brand.aquaSoft, fg: dark ? '#C8ECE9' : '#0E5E58' }
       : { bg: md3.primaryContainer, fg: md3.onPrimaryContainer };
 
   const content = (
@@ -136,7 +137,7 @@ function AccountRow({
           </View>
         ) : null}
         <View style={styles.fill}>
-          <T size={15} weight={600} color={md3.onSurface} numberOfLines={1}>
+          <T size={15} weight={600} color={md3.onSurface} numberOfLines={2}>
             {title}
           </T>
         </View>
@@ -348,7 +349,7 @@ export function Account() {
                 <T size={13.5} weight={700} color={md3.onSurface} numberOfLines={1}>
                   {online ? tx('Online') : tx('Offline')}
                 </T>
-                <T size={11.5} color={md3.onSurfaceVariant} numberOfLines={1}>
+                <T size={11.5} color={md3.onSurfaceVariant} numberOfLines={2}>
                   {online ? tx('Accepting jobs') : tx('Tap to go live')}
                 </T>
               </View>
@@ -368,7 +369,7 @@ export function Account() {
                 <T size={13.5} weight={700} color={md3.onSurface} numberOfLines={1}>
                   {tx('Help')}
                 </T>
-                <T size={11.5} color={md3.onSurfaceVariant} numberOfLines={1}>
+                <T size={11.5} color={md3.onSurfaceVariant} numberOfLines={2}>
                   {tx('24×7 Support')}
                 </T>
               </View>
@@ -498,7 +499,11 @@ export function Account() {
                 title={tx('Reviews and disputes')}
                 badge={openDisputes > 0 ? tx('{{n}} open', { n: openDisputes }) : undefined}
                 badgeTone="bad"
-                onPress={() => router.push('/reviews')}
+                onPress={() =>
+                  openDisputes > 0
+                    ? router.push({ pathname: '/reviews', params: { tab: 'disputes' } })
+                    : router.push('/reviews')
+                }
               />
               <AccountRow
                 image="locker"
@@ -661,7 +666,8 @@ export function Account() {
               tone="coral"
               title={tx('Log out')}
               onPress={() => {
-                set(s => ({ ...initial, language: s.language, theme: s.theme, contrast: s.contrast, textScale: s.textScale }));
+                // The account stays on this phone, so the same number can sign in again.
+                set(() => ({ verified: false }));
                 router.replace('/');
               }}
               divider={false}
@@ -718,6 +724,43 @@ export function Account() {
 }
 
 // ---------------------------------------------------------------- Category-aware Services / Catalogue
+
+/** Saves only a number inside the limits. Anything else stays in the box with a message. */
+function NumberField({
+  label,
+  value,
+  min,
+  max,
+  onSave,
+  style,
+}: {
+  label: string;
+  value: number;
+  min: number;
+  max: number;
+  onSave: (n: number) => void;
+  style?: React.ComponentProps<typeof Field>['style'];
+}) {
+  const tx = useTx();
+  const [text, setText] = useState(String(value));
+  const ok = text !== '' && Number(text) >= min && Number(text) <= max;
+  return (
+    <Field
+      label={label}
+      keyboardType="number-pad"
+      value={text}
+      error={ok ? undefined : tx('Not saved. Enter {{min}} to {{max}}', { min, max: max.toLocaleString('en-IN') })}
+      onChangeText={v => {
+        const next = digitsOnly(v);
+        setText(next);
+        if (next !== '' && Number(next) >= min && Number(next) <= max) {
+          onSave(Number(next));
+        }
+      }}
+      style={style}
+    />
+  );
+}
 
 export function Services() {
   const { state, set } = useStore();
@@ -779,18 +822,20 @@ export function Services() {
             />
           </Row>
           <Row gap={8} style={styles.topAlign}>
-            <Field
+            <NumberField
               label={tx('Free follow-up window (days)')}
-              keyboardType="number-pad"
-              value={String(state.doctorFollowUpDays ?? 7)}
-              onChangeText={v => set(() => ({ doctorFollowUpDays: Number(v.replace(/\D/g, '')) }))}
+              value={state.doctorFollowUpDays ?? 7}
+              min={0}
+              max={90}
+              onSave={doctorFollowUpDays => set(() => ({ doctorFollowUpDays }))}
               style={styles.fill}
             />
-            <Field
+            <NumberField
               label={tx('Tele / OPD slot length (min)')}
-              keyboardType="number-pad"
-              value={String(state.doctorSlotLength ?? 15)}
-              onChangeText={v => set(() => ({ doctorSlotLength: Number(v.replace(/\D/g, '')) }))}
+              value={state.doctorSlotLength ?? 15}
+              min={MIN_SLOT_MINUTES}
+              max={MAX_SLOT_MINUTES}
+              onSave={doctorSlotLength => set(() => ({ doctorSlotLength }))}
               style={styles.fill}
             />
           </Row>
@@ -945,11 +990,12 @@ export function Services() {
               </View>
               <Toggle on={s.on} label={s.title} onChange={on => change(s.id, { on })} />
             </Row>
-            <Field
+            <NumberField
               label={tx('{{name}}: price in ₹', { name: s.title })}
-              keyboardType="number-pad"
-              value={String(s.price)}
-              onChangeText={v => change(s.id, { price: Number(v.replace(/\D/g, '')) })}
+              value={s.price}
+              min={1}
+              max={1000000}
+              onSave={price => change(s.id, { price })}
             />
           </Card>
         ))}
@@ -1013,7 +1059,9 @@ const styles = themed(() => ({
     paddingVertical: md3Space.md + 2,
     borderRadius: md3Shape.largeIncreased,
     borderCurve: 'continuous',
-    backgroundColor: '#1E2932',
+    backgroundColor: '#141418',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
     overflow: 'hidden',
     position: 'relative',
     boxShadow: '0 6px 18px rgba(23, 35, 44, 0.18)',
@@ -1119,7 +1167,7 @@ const styles = themed(() => ({
   modHeroStats: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'rgba(255, 255, 255, 0.14)',
+    backgroundColor: 'rgba(0, 0, 0, 0.2)',
     borderRadius: md3Shape.large,
     borderCurve: 'continuous',
     paddingVertical: 10,

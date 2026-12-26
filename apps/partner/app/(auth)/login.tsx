@@ -1,1 +1,1 @@
-export { Login as default } from '../../src/features/auth/screens';
+export { UserAuthScreen as default } from '../../src/features/auth/UserAuthScreen';

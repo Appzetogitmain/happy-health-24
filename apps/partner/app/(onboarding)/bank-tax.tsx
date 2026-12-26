@@ -1,1 +1,4 @@
-export { BankTax as default } from '../../src/features/onboarding/screens';
+import { ownerOnly } from '../../src/components/OwnerOnly';
+import { BankTax } from '../../src/features/onboarding/screens';
+
+export default ownerOnly(BankTax);

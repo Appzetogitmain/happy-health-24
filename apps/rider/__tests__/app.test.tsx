@@ -47,9 +47,6 @@ it('authenticates via RiderAuthScreen email & password flow, opens Pharmacy Dash
   await type('Password', 'Hh24@1234');
   await press('→ Sign in');
 
-  await screen.findByText("You're Online!");
-  await press('Go to Rider Dashboard');
-
   await screen.findByText('Pharmacy Dashboard');
   await fireEvent.press(screen.getByRole('switch', { name: 'Online' }));
   await go('/incoming/J501');

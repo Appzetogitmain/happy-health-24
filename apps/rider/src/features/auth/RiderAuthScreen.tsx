@@ -14,7 +14,6 @@ import {
 } from 'react-native';
 import Animated, {
   Easing,
-  FadeInDown,
   useAnimatedStyle,
   useSharedValue,
   withRepeat,
@@ -26,7 +25,7 @@ import Svg, { Path } from 'react-native-svg';
 import Eye from 'lucide-react-native/icons/eye';
 import EyeOff from 'lucide-react-native/icons/eye-off';
 import Mail from 'lucide-react-native/icons/mail';
-import { Check, CheckCircle2, Lock, ShieldCheck } from '@shared/icons';
+import { Check, Lock, ShieldCheck } from '@shared/icons';
 import type { Job } from '../../job-types/types';
 import {
   authenticateRider,
@@ -60,7 +59,6 @@ export function RiderAuthScreen({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [infoMsg, setInfoMsg] = useState('');
-  const [authData, setAuthData] = useState<{ session: RiderSession; jobs: Job[] } | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [demoMode, setDemoMode] = useState(true);
   const [fleetMode, setFleetMode] = useState<FleetMode>('both');
@@ -142,7 +140,7 @@ export function RiderAuthScreen({
     }
 
     await setRememberedLoginId(loginId, rememberMe);
-    setAuthData({ session: res.session, jobs: res.jobs });
+    onAuthenticated?.({ session: res.session, jobs: res.jobs, locale });
   };
 
   const handleForgotPassword = async () => {
@@ -156,54 +154,6 @@ export function RiderAuthScreen({
     }
     setInfoMsg(copy.resetSentTitle);
   };
-
-  const handleReset = () => {
-    setAuthData(null);
-    setPassword('');
-    setError('');
-    setInfoMsg('');
-  };
-
-  if (authData) {
-    return (
-      <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
-        <TopWaveHeader
-          locale={locale}
-          reducedMotion={reducedMotion}
-          onToggleLocale={() => setLocale(l => (l === 'en' ? 'hi' : 'en'))}
-          onOpenSettings={() => setSettingsOpen(true)}
-        />
-        <View style={styles.onlineCenter}>
-          <Animated.View entering={FadeInDown.duration(350)} style={styles.onlineCard}>
-            <View style={styles.onlineIconCircle}>
-              <CheckCircle2 size={44} color={riderAuthTheme.goodGreen} />
-            </View>
-            <Text style={styles.onlineTitle}>{copy.onlineTitle}</Text>
-            <Text style={styles.onlineSub}>{copy.onlineSubtitle}</Text>
-
-            <View style={styles.onlineMetaBox}>
-              <Text style={styles.onlineMetaLabel}>{authData.session.partnerName}</Text>
-              <Text style={styles.onlineMetaValue}>
-                {authData.session.name} · {authData.session.assignedCategory}
-              </Text>
-            </View>
-
-            <Pressable
-              onPress={() => onAuthenticated?.({ session: authData.session, jobs: authData.jobs, locale })}
-              accessibilityRole="button"
-              style={({ pressed }) => [styles.primaryCta, pressed && styles.pressed]}>
-              <Text style={styles.primaryCtaText}>{copy.openDashboard}</Text>
-            </Pressable>
-
-            <Pressable onPress={handleReset} accessibilityRole="button" style={({ pressed }) => [styles.resetBtn, pressed && styles.pressed]}>
-              <Text style={styles.resetBtnText}>{copy.logoutReset}</Text>
-            </Pressable>
-          </Animated.View>
-        </View>
-        <BottomRoadScene fleetMode={fleetMode} reducedMotion={reducedMotion} />
-      </SafeAreaView>
-    );
-  }
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>

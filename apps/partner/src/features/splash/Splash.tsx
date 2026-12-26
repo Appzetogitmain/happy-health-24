@@ -17,14 +17,14 @@ const PALETTE = {
     pillBorder: '#A9DAD5',
   },
   dark: {
-    bg: '#111D20',
+    bg: '#000000',
     ink: '#FFFFFF',
-    sub: '#A3B2BF',
+    sub: '#A1A1AA',
     accent: '#FF5257',
     primary: '#7FCBE3',
-    track: '#263743',
-    pillBg: '#163A40',
-    pillBorder: '#285A60',
+    track: '#24242A',
+    pillBg: '#0D2928',
+    pillBorder: '#1E4D4B',
   },
 };
 
