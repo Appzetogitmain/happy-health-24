@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { INITIAL_ADMIN_STATE, type AdminState } from './seedData';
+import { normalizeCompliance } from './demoRules';
 import type { StaffRole } from '../types';
 
 export type AdminSection =
@@ -49,9 +50,8 @@ interface AdminAuth {
 interface AdminContextValue {
   auth: AdminAuth;
   state: AdminState;
-  login: (email: string, role?: StaffRole) => void;
+  login: (email: string) => boolean;
   logout: () => void;
-  switchRole: (role: StaffRole) => void;
   updateState: (updater: (prev: AdminState) => AdminState) => void;
   logAction: (action: string, target: string, reason?: string, sensitiveHealthAccess?: boolean) => void;
   resetDemoData: () => void;
@@ -82,11 +82,26 @@ export function AdminProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<AdminState>(() => {
     try {
       const saved = localStorage.getItem(STORAGE_STATE_KEY);
-      if (saved) return JSON.parse(saved) as AdminState;
+      if (saved) {
+        const parsed = JSON.parse(saved) as Partial<AdminState>;
+        if (Array.isArray(parsed.riders)) {
+          return normalizeCompliance({ ...INITIAL_ADMIN_STATE, ...parsed,
+            riders: [...parsed.riders, ...INITIAL_ADMIN_STATE.riders.filter(r => !parsed.riders?.some(old => old.id === r.id))],
+            familyMembers: parsed.familyMembers ?? INITIAL_ADMIN_STATE.familyMembers.filter(member =>
+              parsed.users?.find(user => user.id === member.userId)?.status !== 'deleted'),
+            adPlacements: [...(parsed.adPlacements?.map(place => ({ ...place, reservedPositions: place.reservedPositions ?? 1,
+              sharedLimit: place.sharedLimit ?? 3, positions: place.reservedPositions == null
+                ? INITIAL_ADMIN_STATE.adPlacements.find(seed => seed.id === place.id)?.positions ?? place.positions : place.positions })) ?? []),
+              ...INITIAL_ADMIN_STATE.adPlacements.filter(seed => !parsed.adPlacements?.some(place => place.id === seed.id))],
+            partnerAds: parsed.partnerAds?.map(ad => ({ ...ad, position: ad.position ?? 2,
+              shareMode: ad.shareMode ?? 'shared', creditAmount: ad.creditAmount ?? 0 })) ?? INITIAL_ADMIN_STATE.partnerAds,
+          });
+        }
+      }
     } catch {
       // ignore storage errors
     }
-    return INITIAL_ADMIN_STATE;
+    return normalizeCompliance(INITIAL_ADMIN_STATE);
   });
 
   useEffect(() => {
@@ -106,7 +121,7 @@ export function AdminProvider({ children }: { children: ReactNode }) {
   }, [state]);
 
   const updateState = (updater: (prev: AdminState) => AdminState) => {
-    setState(prev => updater(prev));
+    setState(prev => normalizeCompliance(updater(prev)));
   };
 
   const logAction = (action: string, target: string, reason?: string, sensitiveHealthAccess?: boolean) => {
@@ -128,36 +143,28 @@ export function AdminProvider({ children }: { children: ReactNode }) {
     }));
   };
 
-  const login = (email: string, role: StaffRole = 'super_admin') => {
-    const matched = state.staff.find(s => s.email.toLowerCase() === email.toLowerCase());
+  const login = (email: string) => {
+    const matched = state.staff.find(s => s.email.toLowerCase() === email.toLowerCase() && s.active);
+    if (!matched) return false;
     setAuth({
       authenticated: true,
-      actorName: matched?.name ?? 'Ananya Mehta',
-      actorEmail: matched?.email ?? (email || 'ananya@happyhealth24.in'),
-      role: matched?.role ?? role,
+      actorName: matched.name,
+      actorEmail: matched.email,
+      role: matched.role,
     });
+    return true;
   };
 
   const logout = () => {
     setAuth(prev => ({ ...prev, authenticated: false }));
   };
 
-  const switchRole = (role: StaffRole) => {
-    const matched = state.staff.find(s => s.role === role);
-    setAuth(prev => ({
-      ...prev,
-      role,
-      actorName: matched?.name ?? prev.actorName,
-      actorEmail: matched?.email ?? prev.actorEmail,
-    }));
-  };
-
   const resetDemoData = () => {
-    setState(INITIAL_ADMIN_STATE);
+    setState(normalizeCompliance(INITIAL_ADMIN_STATE));
   };
 
   return (
-    <AdminContext.Provider value={{ auth, state, login, logout, switchRole, updateState, logAction, resetDemoData }}>
+    <AdminContext.Provider value={{ auth, state, login, logout, updateState, logAction, resetDemoData }}>
       {children}
     </AdminContext.Provider>
   );

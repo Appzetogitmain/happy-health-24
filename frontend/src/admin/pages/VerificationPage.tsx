@@ -1,7 +1,9 @@
 import { CheckCircle2, FileText, XCircle } from 'lucide-react';
 import { useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { DataTable, FilterBar, PageHeader, SplitDrawer, StatusBadge, type Column } from '../components/ui';
 import { useAdmin } from '../store/adminStore';
+import { DEMO_TODAY, documentStatus, documentsReady } from '../store/demoRules';
 import type { ComplianceDoc, DocStatus, VerificationCheck } from '../types';
 
 type QueueItem = {
@@ -25,11 +27,13 @@ const DOC_TONE: Record<DocStatus, 'good' | 'info' | 'warn' | 'bad'> = {
 
 export function VerificationPage() {
   const { state, updateState, logAction } = useAdmin();
+  const [params] = useSearchParams();
   const [tab, setTab] = useState<'pending' | 'expiring' | 'expired' | 'all'>('pending');
   const [search, setSearch] = useState('');
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(params.get('id'));
   const [rejectDocId, setRejectDocId] = useState<string | null>(null);
   const [rejectReason, setRejectReason] = useState('');
+  const [renewalDate, setRenewalDate] = useState('');
 
   const items: QueueItem[] = useMemo(() => {
     const pItems: QueueItem[] = state.partners.map(p => ({
@@ -60,35 +64,35 @@ export function VerificationPage() {
       return false;
     }
     if (tab === 'pending') {
-      return item.status === 'pending' || item.docs.some(d => d.status === 'pending');
+      return item.status === 'pending' || item.docs.some(d => documentStatus(d) === 'pending');
     }
     if (tab === 'expiring') {
-      return item.docs.some(d => d.status === 'expiring_soon');
+      return item.docs.some(d => documentStatus(d) === 'expiring_soon');
     }
     if (tab === 'expired') {
-      return item.docs.some(d => d.status === 'expired');
+      return item.docs.some(d => documentStatus(d) === 'expired');
     }
     return true;
   });
 
   const selected = items.find(i => i.id === selectedId) ?? null;
 
-  const updateDoc = (item: QueueItem, docId: string, nextStatus: DocStatus, reason?: string) => {
+  const updateDoc = (item: QueueItem, docId: string, nextStatus: DocStatus, reason?: string, expiresAt?: string) => {
     if (item.kind === 'Partner') {
       updateState(prev => ({
         ...prev,
         partners: prev.partners.map(p => {
           if (p.id !== item.id) return p;
           const docs = p.docs.map(d =>
-            d.id === docId ? { ...d, status: nextStatus, rejectionReason: reason } : d,
+            d.id === docId ? { ...d, status: nextStatus, rejectionReason: reason, expiresAt: expiresAt ?? d.expiresAt } : d,
           );
-          const allVerified = docs.every(d => d.status === 'verified' || d.status === 'expiring_soon');
-          const hasExpired = docs.some(d => d.status === 'expired');
+          const allVerified = documentsReady(docs) && Object.values(p.checks).every(check => check === 'passed' || check === 'na');
+          const canAutoApprove = p.status === 'pending' || p.status === 'hidden';
           return {
             ...p,
             docs,
-            status: hasExpired ? 'hidden' : allVerified ? 'approved' : p.status,
-            listingVisible: !hasExpired && allVerified,
+            status: canAutoApprove && allVerified ? 'approved' : p.status,
+            listingVisible: (p.status === 'approved' || canAutoApprove) && allVerified,
           };
         }),
       }));
@@ -98,20 +102,20 @@ export function VerificationPage() {
         riders: prev.riders.map(r => {
           if (r.id !== item.id) return r;
           const docs = r.docs.map(d =>
-            d.id === docId ? { ...d, status: nextStatus, rejectionReason: reason } : d,
+            d.id === docId ? { ...d, status: nextStatus, rejectionReason: reason, expiresAt: expiresAt ?? d.expiresAt } : d,
           );
-          const allVerified = docs.every(d => d.status === 'verified' || d.status === 'expiring_soon');
-          const hasExpired = docs.some(d => d.status === 'expired');
+          const allVerified = documentsReady(docs) && Object.values(r.checks).every(check => check === 'passed' || check === 'na');
+          const canAutoApprove = r.status === 'pending';
           return {
             ...r,
             docs,
-            status: hasExpired ? 'blocked' : allVerified ? 'approved' : r.status,
+            status: canAutoApprove && allVerified ? 'approved' : r.status,
           };
         }),
       }));
     }
     logAction(
-      nextStatus === 'verified' ? 'Approved document' : 'Rejected document',
+      nextStatus === 'verified' ? 'Approved demo document' : 'Rejected demo document',
       `${item.name} (${docId})`,
       reason,
     );
@@ -151,9 +155,9 @@ export function VerificationPage() {
       key: 'docs',
       header: 'Documents',
       render: r => {
-        const pending = r.docs.filter(d => d.status === 'pending').length;
-        const expired = r.docs.filter(d => d.status === 'expired').length;
-        const soon = r.docs.filter(d => d.status === 'expiring_soon').length;
+        const pending = r.docs.filter(d => documentStatus(d) === 'pending').length;
+        const expired = r.docs.filter(d => documentStatus(d) === 'expired').length;
+        const soon = r.docs.filter(d => documentStatus(d) === 'expiring_soon').length;
         if (expired > 0) return <StatusBadge label={`${expired} expired`} tone="bad" />;
         if (pending > 0) return <StatusBadge label={`${pending} pending`} tone="info" />;
         if (soon > 0) return <StatusBadge label={`${soon} expiring`} tone="warn" />;
@@ -261,7 +265,7 @@ export function VerificationPage() {
                         {doc.expiresAt ? ` · Expires ${doc.expiresAt}` : ''}
                       </div>
                     </div>
-                    <StatusBadge label={doc.status.replace('_', ' ')} tone={DOC_TONE[doc.status]} />
+                    <StatusBadge label={documentStatus(doc).replace('_', ' ')} tone={DOC_TONE[documentStatus(doc)]} />
                   </div>
 
                   <div className="flex items-center gap-2 rounded-lg border border-dashed border-hh-line bg-hh-surface px-3 py-2 text-xs text-hh-sub">
@@ -271,6 +275,12 @@ export function VerificationPage() {
 
                   {doc.rejectionReason && (
                     <div className="text-xs text-hh-bad">Rejected reason: {doc.rejectionReason}</div>
+                  )}
+
+                  {documentStatus(doc) === 'expired' && (
+                    <label className="block text-xs text-hh-sub">Renewed expiry date
+                      <input type="date" min={DEMO_TODAY} value={renewalDate} onChange={e => setRenewalDate(e.target.value)} className="mt-1 h-9 w-full rounded-lg border border-hh-line bg-hh-surface px-3 text-sm text-hh-ink" />
+                    </label>
                   )}
 
                   {rejectDocId === doc.id ? (
@@ -308,11 +318,12 @@ export function VerificationPage() {
                     <div className="flex items-center gap-2">
                       <button
                         type="button"
-                        onClick={() => updateDoc(selected, doc.id, 'verified')}
-                        className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-hh-primary px-3 text-xs font-medium text-white cursor-pointer"
+                        onClick={() => { updateDoc(selected, doc.id, 'verified', undefined, documentStatus(doc) === 'expired' ? renewalDate : undefined); setRenewalDate(''); }}
+                        disabled={documentStatus(doc) === 'expired' && (!renewalDate || renewalDate <= DEMO_TODAY)}
+                        className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-hh-primary px-3 text-xs font-medium text-white cursor-pointer disabled:opacity-50"
                       >
                         <CheckCircle2 className="h-3.5 w-3.5" strokeWidth={1.5} />
-                        Approve
+                        {documentStatus(doc) === 'expired' ? 'Approve renewal' : 'Approve'}
                       </button>
                       <button
                         type="button"

@@ -31,7 +31,7 @@ import { useState } from 'react';
 import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { useTheme } from '../../lib/theme';
 import { canAccessSection, useAdmin, type AdminSection } from '../store/adminStore';
-import { ROLE_LABELS, type StaffRole } from '../types';
+import { ROLE_LABELS } from '../types';
 
 interface NavItem {
   to: string;
@@ -76,6 +76,7 @@ const NAV_GROUPS: NavGroup[] = [
     label: 'Finance & Disputes',
     items: [
       { to: '/admin/finance/settlements', label: 'Settlements & fees', section: 'finance', icon: IndianRupee },
+      { to: '/admin/finance/commercial', label: 'Commercial programs', section: 'finance', icon: IndianRupee },
       { to: '/admin/disputes', label: 'Disputes & support', section: 'disputes', icon: Scale },
       { to: '/admin/reports', label: 'Reports & export', section: 'reports', icon: BarChart3 },
     ],
@@ -92,7 +93,7 @@ const NAV_GROUPS: NavGroup[] = [
 ];
 
 export function AdminLayout() {
-  const { auth, logout, switchRole, resetDemoData, state } = useAdmin();
+  const { auth, logout, resetDemoData, state } = useAdmin();
   const { theme, toggleTheme } = useTheme();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(true);
@@ -213,7 +214,7 @@ export function AdminLayout() {
           <button
             type="button"
             onClick={() => {
-              resetDemoData();
+              if (window.confirm('Reset all local admin sample data? This clears your demo changes.')) resetDemoData();
             }}
             className={`flex h-8 items-center justify-center gap-1.5 rounded-lg border border-hh-line text-xs font-medium text-hh-sub hover:bg-hh-bg hover:text-hh-ink cursor-pointer ${
               compact ? 'w-full' : 'flex-1'
@@ -298,21 +299,7 @@ export function AdminLayout() {
           </div>
 
           <div className="flex items-center gap-2">
-            <label className="flex items-center gap-1.5 text-xs text-hh-sub">
-              <span className="hidden sm:inline">Preview role</span>
-              <select
-                value={auth.role}
-                onChange={e => switchRole(e.target.value as StaffRole)}
-                className="h-8 rounded-lg border border-hh-line bg-hh-bg px-2 text-xs font-medium text-hh-ink focus:border-hh-primary focus:outline-none"
-                aria-label="Preview RBAC role"
-              >
-                {(Object.keys(ROLE_LABELS) as StaffRole[]).map(role => (
-                  <option key={role} value={role}>
-                    {ROLE_LABELS[role]}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <span className="text-xs text-hh-sub">Demo · {ROLE_LABELS[auth.role]}</span>
 
             <button
               type="button"

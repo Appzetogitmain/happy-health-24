@@ -1,14 +1,17 @@
 import { Ban, Lock, PauseCircle, PlayCircle } from 'lucide-react';
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { DataTable, FilterBar, PageHeader, ReasonModal, SplitDrawer, StatusBadge, formatInr, type Column } from '../components/ui';
 import { useAdmin } from '../store/adminStore';
+import { documentsReady } from '../store/demoRules';
 import type { Partner, PatientUser, Rider } from '../types';
 
 export function PartnersPage() {
-  const { state, updateState, logAction } = useAdmin();
+  const { auth, state, updateState, logAction } = useAdmin();
   const [search, setSearch] = useState('');
   const [catFilter, setCatFilter] = useState('all');
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [statusAction, setStatusAction] = useState<{ partner: Partner; status: Partner['status'] } | null>(null);
 
   const filtered = state.partners.filter(p => {
     if (catFilter !== 'all' && p.category !== catFilter) return false;
@@ -20,7 +23,9 @@ export function PartnersPage() {
 
   const selected = state.partners.find(p => p.id === selectedId) ?? null;
 
-  const setPartnerStatus = (p: Partner, status: Partner['status'], forfeitPayouts = false) => {
+  const setPartnerStatus = (p: Partner, status: Partner['status'], reason: string) => {
+    if (auth.role !== 'super_admin') return;
+    if (status === 'approved' && (!documentsReady(p.docs) || Object.values(p.checks).some(check => check !== 'passed' && check !== 'na'))) return;
     updateState(prev => ({
       ...prev,
       partners: prev.partners.map(item =>
@@ -29,16 +34,13 @@ export function PartnersPage() {
               ...item,
               status,
               listingVisible: status === 'approved',
-              forfeitedPayout: forfeitPayouts ? item.forfeitedPayout + item.pendingPayout : item.forfeitedPayout,
-              pendingPayout: forfeitPayouts ? 0 : item.pendingPayout,
             }
           : item,
       ),
+      settlements: status === 'blacklisted' ? prev.settlements.map(item => item.partnerId === p.id && item.status === 'ready' ? { ...item, status: 'on_hold' as const } : item) : prev.settlements,
     }));
-    logAction(
-      forfeitPayouts ? 'Blacklisted partner & forfeited payouts' : `Updated partner status to ${status}`,
-      `${p.businessName} (${p.code})`,
-    );
+    logAction(`Updated demo partner status to ${status}`, `${p.businessName} (${p.code})`, reason);
+    setStatusAction(null);
   };
 
   const cols: Column<Partner>[] = [
@@ -70,6 +72,7 @@ export function PartnersPage() {
         />
       ),
     },
+    { key: 'profile', header: 'Profile', align: 'right', render: partner => <Link to={`/admin/partners/${partner.id}`} onClick={event => event.stopPropagation()} className="text-xs font-medium text-hh-link">Open details →</Link> },
   ];
 
   return (
@@ -109,14 +112,15 @@ export function PartnersPage() {
               </div>
             </div>
 
-            <div className="rounded-xl border border-hh-line bg-hh-bg p-4 space-y-3">
+            {auth.role === 'super_admin' && <div className="rounded-xl border border-hh-line bg-hh-bg p-4 space-y-3">
               <div className="text-xs font-medium text-hh-sub">Listing & compliance controls (C8, C9)</div>
               <div className="flex flex-wrap gap-2">
                 {selected.status !== 'approved' && (
                   <button
                     type="button"
-                    onClick={() => setPartnerStatus(selected, 'approved')}
-                    className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-hh-primary px-3 text-xs font-medium text-white cursor-pointer"
+                    onClick={() => setStatusAction({ partner: selected, status: 'approved' })}
+                    disabled={!documentsReady(selected.docs) || Object.values(selected.checks).some(check => check !== 'passed' && check !== 'na')}
+                    className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-hh-primary px-3 text-xs font-medium text-white cursor-pointer disabled:opacity-50"
                   >
                     <PlayCircle className="h-3.5 w-3.5" strokeWidth={1.5} />
                     Restore listing
@@ -125,7 +129,7 @@ export function PartnersPage() {
                 {selected.status === 'approved' && (
                   <button
                     type="button"
-                    onClick={() => setPartnerStatus(selected, 'paused')}
+                    onClick={() => setStatusAction({ partner: selected, status: 'paused' })}
                     className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-hh-line bg-hh-surface px-3 text-xs font-medium text-hh-amber cursor-pointer"
                   >
                     <PauseCircle className="h-3.5 w-3.5" strokeWidth={1.5} />
@@ -134,36 +138,41 @@ export function PartnersPage() {
                 )}
                 <button
                   type="button"
-                  onClick={() => setPartnerStatus(selected, 'blacklisted', true)}
+                  onClick={() => setStatusAction({ partner: selected, status: 'blacklisted' })}
                   className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-hh-red px-3 text-xs font-medium text-white cursor-pointer"
                 >
                   <Ban className="h-3.5 w-3.5" strokeWidth={1.5} />
-                  Blacklist & forfeit ({formatInr(selected.pendingPayout)})
+                  Blacklist & hold payouts ({formatInr(selected.pendingPayout)})
                 </button>
               </div>
-            </div>
+            </div>}
           </div>
         )}
       </SplitDrawer>
+      <ReasonModal open={Boolean(statusAction)} title={`${statusAction?.status ?? 'Update'} demo partner`} description="The listing and eligible payout queue will update in this admin demo. Record the reason for the audit log." confirmLabel="Confirm status" onCancel={() => setStatusAction(null)} onConfirm={reason => { if (statusAction) setPartnerStatus(statusAction.partner, statusAction.status, reason); }} />
     </div>
   );
 }
 
 export function RidersPage() {
-  const { state, updateState, logAction } = useAdmin();
+  const { auth, state, updateState, logAction } = useAdmin();
   const [search, setSearch] = useState('');
+  const [blockTarget, setBlockTarget] = useState<Rider | null>(null);
 
   const filtered = state.riders.filter(r =>
     `${r.name} ${r.partnerCode} ${r.partnerName} ${r.vehiclePlate ?? ''}`.toLowerCase().includes(search.toLowerCase()),
   );
 
-  const toggleBlock = (rider: Rider) => {
+  const toggleBlock = (rider: Rider, reason: string) => {
+    if (auth.role !== 'super_admin' && auth.role !== 'verification') return;
     const next = rider.status === 'blocked' ? 'approved' : 'blocked';
+    if (next === 'approved' && (!documentsReady(rider.docs) || Object.values(rider.checks).some(check => check !== 'passed' && check !== 'na'))) return;
     updateState(prev => ({
       ...prev,
       riders: prev.riders.map(r => (r.id === rider.id ? { ...r, status: next, online: next === 'approved' ? r.online : false } : r)),
     }));
-    logAction(next === 'blocked' ? 'Blocked rider' : 'Unblocked rider', rider.name);
+    logAction(next === 'blocked' ? 'Blocked demo rider' : 'Unblocked demo rider', rider.name, reason);
+    setBlockTarget(null);
   };
 
   const cols: Column<Rider>[] = [
@@ -195,7 +204,7 @@ export function RidersPage() {
     {
       key: 'duty',
       header: 'Duty',
-      render: r => <StatusBadge label={r.online ? 'Online' : 'Offline'} tone={r.online ? 'good' : 'neutral'} liveDot={r.online} />,
+      render: r => <button type="button" disabled={auth.role !== 'super_admin' && auth.role !== 'operations' || r.status !== 'approved' || !documentsReady(r.docs)} onClick={() => { updateState(prev => ({ ...prev, riders: prev.riders.map(item => item.id === r.id ? { ...item, online: !item.online } : item) })); logAction('Toggled demo rider duty', r.id); }} className="disabled:opacity-50"><StatusBadge label={r.online ? 'Online · set offline' : 'Offline · set online'} tone={r.online ? 'good' : 'neutral'} liveDot={r.online} /></button>,
     },
     {
       key: 'status',
@@ -214,13 +223,15 @@ export function RidersPage() {
       render: r => (
         <button
           type="button"
-          onClick={() => toggleBlock(r)}
-          className="h-8 rounded-lg border border-hh-line px-2.5 text-xs font-medium text-hh-ink hover:bg-hh-bg cursor-pointer"
+          onClick={() => setBlockTarget(r)}
+          disabled={auth.role !== 'super_admin' && auth.role !== 'verification' || r.status !== 'approved' && r.status !== 'blocked' || r.status === 'blocked' && (!documentsReady(r.docs) || Object.values(r.checks).some(check => check !== 'passed' && check !== 'na'))}
+          className="h-8 rounded-lg border border-hh-line px-2.5 text-xs font-medium text-hh-ink hover:bg-hh-bg cursor-pointer disabled:opacity-50"
         >
           {r.status === 'blocked' ? 'Unblock' : 'Block'}
         </button>
       ),
     },
+    { key: 'profile', header: 'Profile', align: 'right', render: rider => <Link to={`/admin/riders/${rider.id}`} className="text-xs font-medium text-hh-link">Open details →</Link> },
   ];
 
   return (
@@ -228,6 +239,7 @@ export function RidersPage() {
       <PageHeader title="Riders & field fleet" subtitle="Delivery riders, phlebotomists, home staff, and ambulance drivers linked by partner code" />
       <FilterBar search={search} onSearch={setSearch} />
       <DataTable rows={filtered} columns={cols} rowKey={r => r.id} />
+      <ReasonModal open={Boolean(blockTarget)} title={`${blockTarget?.status === 'blocked' ? 'Unblock' : 'Block'} demo rider`} description="This changes assignment eligibility in the admin demo. Record a reason." confirmLabel="Confirm" onCancel={() => setBlockTarget(null)} onConfirm={reason => { if (blockTarget) toggleBlock(blockTarget, reason); }} />
     </div>
   );
 }
@@ -259,8 +271,8 @@ export function UsersPage() {
       key: 'records',
       header: 'Health Locker (A5)',
       render: r =>
-        revealedIds[r.id] ? (
-          <div className="max-w-xs text-xs text-hh-ink">{r.sampleRecordSummary}</div>
+        r.status === 'deleted' ? <span className="text-xs text-hh-sub">Deleted sample records</span> : revealedIds[r.id] ? (
+          <div className="max-w-xs text-xs text-hh-ink">{r.sampleRecordSummary}<button type="button" onClick={() => setRevealedIds(prev => ({ ...prev, [r.id]: false }))} className="mt-1 block font-medium text-hh-link">Hide summary</button></div>
         ) : (
           <button
             type="button"
@@ -277,11 +289,12 @@ export function UsersPage() {
       header: 'Account',
       render: r => (
         <StatusBadge
-          label={r.status === 'deletion_requested' ? 'Deletion requested' : 'Active'}
-          tone={r.status === 'deletion_requested' ? 'warn' : 'good'}
+          label={r.status === 'deletion_requested' ? 'Deletion requested' : r.status === 'deleted' ? 'Deleted in demo' : 'Active'}
+          tone={r.status === 'deletion_requested' ? 'warn' : r.status === 'deleted' ? 'neutral' : 'good'}
         />
       ),
     },
+    { key: 'profile', header: 'Profile', align: 'right', render: user => <Link to={`/admin/users/${user.id}`} className="text-xs font-medium text-hh-link">Open details →</Link> },
   ];
 
   return (

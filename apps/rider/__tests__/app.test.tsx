@@ -1,20 +1,17 @@
 import { act, fireEvent, renderRouter, screen } from 'expo-router/testing-library';
 import { router } from 'expo-router';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { categoryDashboards } from '../src/features/duty/category-dashboards';
 import { advance, CASH_LIMIT, isBlocked, refusal, stepOf, type Duty } from '../src/features/jobs/rules';
 import { jobTypes, roles } from '../src/job-types/registry';
 import type { JobType, RiderRole } from '../src/job-types/types';
+import { authenticateRider, isSessionExpired } from '../src/lib/auth';
 
 const press = async (name: string) => {
   const all = screen.getAllByRole('button', { name });
   await fireEvent.press(all[all.length - 1]!);
 };
 const type = async (label: string, value: string) => fireEvent.changeText(screen.getByLabelText(label), value);
-const addPhotos = async () => {
-  for (const b of screen.getAllByRole('button', { name: 'Gallery' })) {
-    await fireEvent.press(b);
-  }
-};
 const go = async (href: string) => act(async () => router.push(href));
 const code = async (label: string, value: string) => {
   await type(label, value);
@@ -23,30 +20,17 @@ const code = async (label: string, value: string) => {
 
 beforeEach(() => AsyncStorage.clear());
 
-it('takes a new delivery rider from first launch to a delivered order', async () => {
+it('authenticates a Partner-provisioned rider, opens Pharmacy Dashboard, and completes a delivery', async () => {
   await renderRouter('./app');
   await screen.findByText('Choose your language');
   await press('Continue');
-  await type('Mobile number', '9825055512');
-  await press('Get code');
-  await type('Verification code', '123456');
-  await press('Verify');
-  await type('Partner code', 'SHREE01');
-  await fireEvent.press(screen.getByText('Medicine & Doorstep Delivery Rider'));
-  await press('Continue');
-  await type('Full name', 'IMRAN SHAIKH');
-  await type('Emergency contact number', '9825055513');
-  await type('Home address', 'AKOTA, VADODARA');
-  await addPhotos();
-  await press('Continue');
-  await addPhotos();
-  for (const doc of roles.delivery.docs) {
-    await type(`${doc.title}: valid until`, '31122030');
-  }
-  await press('Send for verification');
-  await press('Demo: approve now');
 
-  await press('GJ-06-CD-5521');
+  await screen.findByText('Rider Sign In');
+  await type('Email or Login ID', 'RDR-PHARM-01');
+  await type('Password', 'Hh24@1234');
+  await press('Login');
+
+  await screen.findByText('Pharmacy Dashboard');
   await fireEvent.press(screen.getByRole('switch', { name: 'Online' }));
   await go('/incoming/J501');
   await press('Accept');
@@ -69,10 +53,52 @@ it('takes a new delivery rider from first launch to a delivered order', async ()
   screen.getByText('Vehicle Selection');
 }, 120000);
 
-it('supports all 11 Happy Health 24 SOW service categories', () => {
+it('enforces account states, accepts dummy credentials, and maps category dashboards', async () => {
+  const empty = await authenticateRider('', '');
+  expect(empty.ok).toBe(false);
+  if (!empty.ok) expect(empty.code).toBe('INVALID_CREDENTIALS');
+
+  const dummy = await authenticateRider('dummy.rider@gmail.com', 'anypass123');
+  expect(dummy.ok).toBe(true);
+  if (dummy.ok) {
+    expect(dummy.session.name).toBe('DUMMY RIDER');
+    expect(dummy.session.assignedCategory).toBe('pharmacy-delivery');
+  }
+
+  const inactive = await authenticateRider('RDR-INACTIVE', 'Hh24@1234');
+  expect(inactive.ok).toBe(false);
+  if (!inactive.ok) expect(inactive.code).toBe('inactive');
+
+  const suspended = await authenticateRider('RDR-SUSPENDED', 'Hh24@1234');
+  expect(suspended.ok).toBe(false);
+  if (!suspended.ok) expect(suspended.code).toBe('suspended');
+
+  const reset = await authenticateRider('RDR-RESET', 'Temp@1234');
+  expect(reset.ok).toBe(false);
+  if (!reset.ok) expect(reset.code).toBe('password_reset_required');
+
+  const pending = await authenticateRider('RDR-PENDING', 'Hh24@1234');
+  expect(pending.ok).toBe(true);
+  if (pending.ok) expect(pending.session.accountStatus).toBe('pending_verification');
+
+  const expired = await authenticateRider('RDR-EXPIRED', 'Hh24@1234');
+  expect(expired.ok).toBe(true);
+  if (expired.ok) expect(expired.session.accountStatus).toBe('expired_documents');
+
+  const lab = await authenticateRider('RDR-LAB-01', 'Hh24@1234');
+  expect(lab.ok).toBe(true);
+  if (lab.ok) {
+    expect(lab.session.assignedCategory).toBe('lab-collection');
+    expect(categoryDashboards[lab.session.assignedCategory].title).toBe('Phlebotomist Dashboard');
+    expect(isSessionExpired(lab.session)).toBe(false);
+  }
+});
+
+it('supports all 11 Happy Health 24 SOW service categories and dashboards', () => {
   const allCategories = Object.keys(jobTypes) as JobType[];
   expect(allCategories).toHaveLength(11);
   for (const type of allCategories) {
+    expect(categoryDashboards[type].title).toBeTruthy();
     const sample = {
       id: `T-${type}`,
       type,

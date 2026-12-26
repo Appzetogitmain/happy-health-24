@@ -5,13 +5,14 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTx } from '@shared/i18n';
 import { colors, font } from '@shared/theme';
 import { CalendarDays, ClipboardList, House, IndianRupee, User, type LucideIcon } from '@shared/icons';
+import { isSessionExpired } from '../../src/lib/auth';
 import { useStore } from '../../src/lib/store';
 
 export default function TabsLayout() {
   const { state } = useStore();
   const tx = useTx();
   const insets = useSafeAreaInsets();
-  if (!state.approved || !state.role) {
+  if (!state.verified || !state.session || isSessionExpired(state.session) || !state.approved || !state.role) {
     return <Redirect href="/" />;
   }
   const tab = (title: string, Icon: LucideIcon, badge?: number) => ({

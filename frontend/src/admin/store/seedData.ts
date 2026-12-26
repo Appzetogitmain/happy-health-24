@@ -1,10 +1,15 @@
 import type {
   AuditLogEntry,
+  AdPlacement,
   BannerItem,
+  BranchRecord,
   BloodBankItem,
   Booking,
   CatalogSpecialty,
+  Campaign,
+  CampRegistration,
   CodSettlementEntry,
+  CommercialPlan,
   ConciergeRequest,
   CustomServiceCategory,
   DeletionRequest,
@@ -12,32 +17,41 @@ import type {
   DisputeTicket,
   DynamicFinanceRates,
   EscalationReport,
+  FamilyMemberRecord,
   HealthCamp,
   InvoiceRecord,
   LabTestItem,
   LegalDocument,
   LiveTrip,
   MessageTemplate,
+  MembershipOffer,
   Partner,
+  PartnerAd,
   PatientUser,
   PlatformSettings,
   QuickActionItem,
   RefundRecord,
+  RiderPoolConfig,
   ResaleListing,
   ReviewModerationItem,
   Rider,
   SettlementRecord,
   StaffMember,
+  SubscriptionBill,
   SupportTicket,
   TranslationRow,
+  VehicleRecord,
 } from '../types';
 
 export interface AdminState {
   staff: StaffMember[];
   auditLogs: AuditLogEntry[];
   partners: Partner[];
+  branches: BranchRecord[];
   riders: Rider[];
+  vehicles: VehicleRecord[];
   users: PatientUser[];
+  familyMembers: FamilyMemberRecord[];
   bookings: Booking[];
   conciergeRequests: ConciergeRequest[];
   liveTrips: LiveTrip[];
@@ -47,6 +61,11 @@ export interface AdminState {
   quickActions: QuickActionItem[];
   customCategories: CustomServiceCategory[];
   financeRates: DynamicFinanceRates;
+  commercialPlans: CommercialPlan[];
+  subscriptionBills: SubscriptionBill[];
+  campaigns: Campaign[];
+  membershipOffers: MembershipOffer[];
+  riderPool: RiderPoolConfig;
   settlements: SettlementRecord[];
   codSettlements: CodSettlementEntry[];
   refunds: RefundRecord[];
@@ -57,7 +76,10 @@ export interface AdminState {
   deletionRequests: DeletionRequest[];
   translations: TranslationRow[];
   banners: BannerItem[];
+  adPlacements: AdPlacement[];
+  partnerAds: PartnerAd[];
   camps: HealthCamp[];
+  campRegistrations: CampRegistration[];
   templates: MessageTemplate[];
   legalDocs: LegalDocument[];
   directories: DirectoryEntry[];
@@ -200,6 +222,14 @@ export const INITIAL_ADMIN_STATE: AdminState = {
       staffCount: 5,
     },
   ],
+  branches: [
+    { id: 'BR-PRT-01-1', partnerId: 'PRT-01', name: 'Alkapuri Main', city: 'Vadodara', pincode: '390007', serviceCategory: 'doctor' },
+    { id: 'BR-PRT-01-2', partnerId: 'PRT-01', name: 'Gotri Clinic', city: 'Vadodara', pincode: '390021', serviceCategory: 'doctor' },
+    { id: 'BR-PRT-02-1', partnerId: 'PRT-02', name: 'Sayajigunj', city: 'Vadodara', pincode: '390005', serviceCategory: 'pharmacy' },
+    { id: 'BR-PRT-03-1', partnerId: 'PRT-03', name: 'Satellite Road', city: 'Ahmedabad', pincode: '380015', serviceCategory: 'laboratory' },
+    { id: 'BR-PRT-03-2', partnerId: 'PRT-03', name: 'Navrangpura', city: 'Ahmedabad', pincode: '380009', serviceCategory: 'laboratory' },
+    { id: 'BR-PRT-04-1', partnerId: 'PRT-04', name: 'Karelibaug Hub', city: 'Vadodara', pincode: '390018', serviceCategory: 'ambulance' },
+  ],
   riders: [
     {
       id: 'RDR-01',
@@ -243,6 +273,27 @@ export const INITIAL_ADMIN_STATE: AdminState = {
       ],
     },
     {
+      id: 'RDR-05',
+      name: 'FARHAN PATHAN',
+      phone: '9825003322',
+      partnerCode: 'PHM204',
+      partnerName: 'APOLLO CARE PHARMACY',
+      role: 'delivery',
+      vehiclePlate: 'GJ-06-RS-3344',
+      vehicleModel: 'Honda Activa',
+      city: 'Vadodara',
+      status: 'approved',
+      online: true,
+      cashHeld: 500,
+      cashBlocked: false,
+      checks: { bankPennyDrop: 'passed', panCheck: 'passed', gstinCheck: 'na', abdmRegistry: 'na', vehicleRc: 'passed', vehicleInsurance: 'passed' },
+      docs: [
+        { id: 'police', label: 'Police verification certificate', expiresAt: '2028-06-01', status: 'verified', previewLabel: 'POLICE_FARHAN.pdf' },
+        { id: 'dl', label: 'Driving licence', expiresAt: '2029-08-01', status: 'verified', previewLabel: 'DL_FARHAN.jpg' },
+        { id: 'rc', label: 'Vehicle RC', expiresAt: '2030-01-01', status: 'verified', previewLabel: 'RC_FARHAN.jpg' },
+      ],
+    },
+    {
       id: 'RDR-03',
       name: 'KAVYA NAIR',
       phone: '9824511229',
@@ -281,10 +332,24 @@ export const INITIAL_ADMIN_STATE: AdminState = {
       ],
     },
   ],
+  vehicles: [
+    { id: 'VEH-RDR-01', riderId: 'RDR-01', partnerId: 'PRT-02', plate: 'GJ-06-CD-5521', model: 'Honda Activa 6G', serviceRole: 'delivery' },
+    { id: 'VEH-RDR-02', riderId: 'RDR-02', partnerId: 'PRT-02', plate: 'GJ-06-KL-9014', model: 'TVS Jupiter', serviceRole: 'delivery' },
+    { id: 'VEH-RDR-05', riderId: 'RDR-05', partnerId: 'PRT-02', plate: 'GJ-06-RS-3344', model: 'Honda Activa', serviceRole: 'delivery' },
+    { id: 'VEH-RDR-04', riderId: 'RDR-04', partnerId: 'PRT-04', plate: 'GJ-06-AB-1234', model: 'Force Traveller ICU', serviceRole: 'driver' },
+  ],
   users: [
     { id: 'USR-101', name: 'Rajeshwari Ben', phone: '9825001100', city: 'Vadodara', district: 'Vadodara', familyMembers: 3, bookingsCount: 12, sosCount: 0, status: 'active', recordsCount: 8, sampleRecordSummary: 'HbA1c 6.4% (14 Dec 2026), Metformin 500mg Rx by Dr. Priya Desai' },
     { id: 'USR-102', name: 'Devansh Trivedi', phone: '9879502233', city: 'Ahmedabad', district: 'Ahmedabad', familyMembers: 2, bookingsCount: 5, sosCount: 1, status: 'active', recordsCount: 4, sampleRecordSummary: 'Lipid Profile & ECG Report (20 Dec 2026), Suraksha Diagnostics' },
     { id: 'USR-103', name: 'Neha Chawla', phone: '9898114477', city: 'Surat', district: 'Surat', familyMembers: 1, bookingsCount: 2, sosCount: 0, status: 'deletion_requested', recordsCount: 2, sampleRecordSummary: 'Dental check-up Rx (10 Nov 2026)' },
+  ],
+  familyMembers: [
+    { id: 'FAM-USR-101-1', userId: 'USR-101', name: 'Rajeshwari Ben', relationship: 'Self', ageBand: '65+' },
+    { id: 'FAM-USR-101-2', userId: 'USR-101', name: 'Mahesh Ben', relationship: 'Spouse', ageBand: '65+' },
+    { id: 'FAM-USR-101-3', userId: 'USR-101', name: 'Kiran Ben', relationship: 'Child', ageBand: '18–64' },
+    { id: 'FAM-USR-102-1', userId: 'USR-102', name: 'Devansh Trivedi', relationship: 'Self', ageBand: '18–64' },
+    { id: 'FAM-USR-102-2', userId: 'USR-102', name: 'Nisha Trivedi', relationship: 'Spouse', ageBand: '18–64' },
+    { id: 'FAM-USR-103-1', userId: 'USR-103', name: 'Neha Chawla', relationship: 'Self', ageBand: '18–64' },
   ],
   bookings: [
     {
@@ -357,6 +422,7 @@ export const INITIAL_ADMIN_STATE: AdminState = {
       refundAmount: 0,
       disputed: false,
       createdAt: '2026-12-25 11:05',
+      scheduledAt: '2026-12-26T09:00:00+05:30',
       district: 'Vadodara',
       state: 'Gujarat',
       otpEvents: [
@@ -550,6 +616,15 @@ export const INITIAL_ADMIN_STATE: AdminState = {
     riderCashLimit: 5000,
     effectiveFrom: '2026-12-25',
   },
+  commercialPlans: [
+    { id: 'commission', monthlyFee: 0, orderFeePct: 0 },
+    { id: 'hybrid', monthlyFee: 0, orderFeePct: 0 },
+    { id: 'subscription', monthlyFee: 0, orderFeePct: 0 },
+  ],
+  subscriptionBills: [],
+  campaigns: [],
+  membershipOffers: [],
+  riderPool: { district: '', payPerDelivery: 0, active: false },
   settlements: [
     { id: 'STL-501', bookingId: 'BK-2026-1039', partnerId: 'PRT-01', partnerName: 'DESAI HEART & CLINIC CARE', isGoods: false, grossAmount: 500, platformFee: 50, gstOnFee: 9, tcs: 0, tds: 0.5, netPayout: 440.5, status: 'on_hold', date: '2026-12-24' },
     { id: 'STL-502', bookingId: 'BK-2026-1031', partnerId: 'PRT-03', partnerName: 'SURAKSHA DIAGNOSTICS', isGoods: false, grossAmount: 1499, platformFee: 119.92, gstOnFee: 21.59, tcs: 0, tds: 1.5, netPayout: 1355.99, bankRef: 'UTR9920184421', status: 'settled', date: '2026-12-23' },
@@ -599,10 +674,18 @@ export const INITIAL_ADMIN_STATE: AdminState = {
     { id: 'BNR-01', title: 'Winter Cardiac & Diabetes Checkup — 20% Off', targetState: 'Gujarat', targetDistrict: 'Vadodara', pincode: 'All', active: true, startsAt: '2026-12-20' },
     { id: 'BNR-02', title: 'Free Eye & BP Screening Camp — Karelibaug', targetState: 'Gujarat', targetDistrict: 'Vadodara', pincode: '390018', active: true, startsAt: '2026-12-25' },
   ],
+  adPlacements: [
+    { id: 'PLACE-HOME', name: 'Home banner carousel', district: 'Vadodara', positions: 5, reservedPositions: 1, sharedLimit: 3, weeklyPrice: 0, active: true },
+    { id: 'PLACE-STRIP', name: 'Home offer strip', district: 'Vadodara', positions: 4, reservedPositions: 1, sharedLimit: 3, weeklyPrice: 0, active: true },
+  ],
+  partnerAds: [
+    { id: 'AD-01', partnerId: 'PRT-01', partnerName: 'DESAI HEART & CLINIC CARE', placementId: 'PLACE-HOME', position: 2, shareMode: 'shared', district: 'Vadodara', weekStart: '2026-12-28', headline: 'Heart consultation appointments', status: 'pending', charge: 0, creditAmount: 0 },
+  ],
   camps: [
     { id: 'CAMP-201', title: 'Free Diabetes & ECG Screening Camp', date: '2026-12-28 09:00', venue: 'Sayaji Baug Community Hall', district: 'Vadodara', checksIncluded: 'Blood Sugar, BP, ECG, Doctor Advice', registeredCount: 142, attendedCount: 0, capacity: 200, status: 'upcoming' },
     { id: 'CAMP-198', title: 'Senior Citizen Vision & Bone Camp', date: '2026-12-18 09:30', venue: 'Maninagar Civic Centre', district: 'Ahmedabad', checksIncluded: 'Vision Check, BMD, Physio Consult', registeredCount: 180, attendedCount: 164, capacity: 180, status: 'completed' },
   ],
+  campRegistrations: [],
   templates: [
     { id: 'TMP-01', channel: 'WhatsApp', name: 'Licence Expiry 7-Day Warning', body: 'Dear {{partner_name}}, your {{doc_name}} expires on {{expiry_date}}. Renew in Partner App to avoid auto-hide.', active: true },
     { id: 'TMP-02', channel: 'SMS', name: '4-Digit Handover OTP', body: 'Your Happy Health 24 handover code for {{booking_id}} is {{otp}}. Share only with verified staff.', active: true },

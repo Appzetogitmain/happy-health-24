@@ -1,19 +1,25 @@
 import { Plus, ShieldCheck } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
-import { DataTable, FilterBar, PageHeader, SplitDrawer, StatusBadge, type Column } from '../components/ui';
+import { Link, useSearchParams } from 'react-router-dom';
+import { DataTable, FilterBar, PageHeader, ReasonModal, SplitDrawer, StatusBadge, type Column } from '../components/ui';
 import { useAdmin } from '../store/adminStore';
 import { ROLE_LABELS, type AuditLogEntry, type StaffMember, type StaffRole } from '../types';
 
 export function StaffAndAuditPage() {
-  const { state, updateState, logAction } = useAdmin();
-  const [tab, setTab] = useState<'staff' | 'audit'>('staff');
+  const { auth, state, updateState, logAction } = useAdmin();
+  const [params] = useSearchParams();
+  const initialMember = state.staff.find(member => member.id === params.get('id'));
+  const [tab, setTab] = useState<'staff' | 'audit'>(params.get('tab') === 'audit' ? 'audit' : 'staff');
   const [search, setSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState<string>('all');
-  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(Boolean(initialMember));
+  const [editingId, setEditingId] = useState<string | null>(initialMember?.id ?? null);
+  const [toggleTarget, setToggleTarget] = useState<StaffMember | null>(null);
+  const [formError, setFormError] = useState('');
 
-  const [newName, setNewName] = useState('');
-  const [newEmail, setNewEmail] = useState('');
-  const [newRole, setNewRole] = useState<StaffRole>('operations');
+  const [newName, setNewName] = useState(initialMember?.name ?? '');
+  const [newEmail, setNewEmail] = useState(initialMember?.email ?? '');
+  const [newRole, setNewRole] = useState<StaffRole>(initialMember?.role ?? 'operations');
 
   const filteredStaff = state.staff.filter(s => {
     if (roleFilter !== 'all' && s.role !== roleFilter) return false;
@@ -32,10 +38,24 @@ export function StaffAndAuditPage() {
   const handleAddStaff = (e: FormEvent) => {
     e.preventDefault();
     if (!newName.trim() || !newEmail.trim()) return;
-    const id = `STF-${String(state.staff.length + 1).padStart(2, '0')}`;
+    if (state.staff.some(member => member.email.toLowerCase() === newEmail.trim().toLowerCase() && member.id !== editingId)) {
+      setFormError('A staff account already uses this email.');
+      return;
+    }
+    const editing = state.staff.find(member => member.id === editingId);
+    if (editing?.email === auth.actorEmail && (newRole !== auth.role || newEmail.trim() !== auth.actorEmail)) {
+      setFormError('You cannot change your own active sign-in or role.');
+      return;
+    }
+    if (editing?.role === 'super_admin' && newRole !== 'super_admin' && state.staff.filter(member => member.role === 'super_admin' && member.active).length <= 1) {
+      setFormError('Keep at least one active super admin.');
+      return;
+    }
+    const id = editingId ?? crypto.randomUUID();
     updateState(prev => ({
       ...prev,
-      staff: [
+      staff: editingId ? prev.staff.map(member => member.id === editingId
+        ? { ...member, name: newName.trim(), email: newEmail.trim(), role: newRole } : member) : [
         ...prev.staff,
         {
           id,
@@ -48,18 +68,22 @@ export function StaffAndAuditPage() {
         },
       ],
     }));
-    logAction('Added staff member', `${newName.trim()} (${ROLE_LABELS[newRole]})`);
+    logAction(editingId ? 'Edited demo staff member' : 'Added demo staff member', `${newName.trim()} (${ROLE_LABELS[newRole]})`);
     setNewName('');
     setNewEmail('');
     setDrawerOpen(false);
+    setEditingId(null);
+    setFormError('');
   };
 
-  const toggleStaffActive = (member: StaffMember) => {
+  const toggleStaffActive = (member: StaffMember, reason: string) => {
+    if (member.email === auth.actorEmail || member.role === 'super_admin' && member.active && state.staff.filter(staff => staff.role === 'super_admin' && staff.active).length <= 1) return;
     updateState(prev => ({
       ...prev,
       staff: prev.staff.map(s => (s.id === member.id ? { ...s, active: !s.active } : s)),
     }));
-    logAction(member.active ? 'Suspended staff' : 'Activated staff', member.name);
+    logAction(member.active ? 'Suspended demo staff' : 'Activated demo staff', member.name, reason);
+    setToggleTarget(null);
   };
 
   const staffCols: Column<StaffMember>[] = [
@@ -104,14 +128,16 @@ export function StaffAndAuditPage() {
           type="button"
           onClick={e => {
             e.stopPropagation();
-            toggleStaffActive(r);
+            setToggleTarget(r);
           }}
-          className="h-8 rounded-lg border border-hh-line px-2.5 text-xs font-medium text-hh-ink hover:bg-hh-bg cursor-pointer"
+          disabled={r.email === auth.actorEmail || r.role === 'super_admin' && r.active && state.staff.filter(staff => staff.role === 'super_admin' && staff.active).length <= 1}
+          className="h-8 rounded-lg border border-hh-line px-2.5 text-xs font-medium text-hh-ink hover:bg-hh-bg cursor-pointer disabled:opacity-50"
         >
           {r.active ? 'Suspend' : 'Activate'}
         </button>
       ),
     },
+    { key: 'details', header: 'Profile', align: 'right', render: member => <Link to={`/admin/staff/${member.id}`} onClick={event => event.stopPropagation()} className="text-xs font-medium text-hh-link">Open details →</Link> },
   ];
 
   const auditCols: Column<AuditLogEntry>[] = [
@@ -150,17 +176,18 @@ export function StaffAndAuditPage() {
         </div>
       ),
     },
+    { key: 'details', header: 'Entry', align: 'right', render: entry => <Link to={`/admin/staff/audit/${entry.id}`} className="text-xs font-medium text-hh-link">Open entry →</Link> },
   ];
 
   return (
     <div className="space-y-5">
       <PageHeader
         title="Staff access & audit log"
-        subtitle="Role-based permissions, two-step authentication, and immutable action history"
+        subtitle="Demo staff roles, two-step sample sign-in, and local action history"
         actions={
           <button
             type="button"
-            onClick={() => setDrawerOpen(true)}
+            onClick={() => { setEditingId(null); setNewName(''); setNewEmail(''); setNewRole('operations'); setFormError(''); setDrawerOpen(true); }}
             className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-hh-primary px-3.5 text-sm font-medium text-white hover:opacity-95 cursor-pointer"
           >
             <Plus className="h-4 w-4" strokeWidth={1.5} />
@@ -207,7 +234,7 @@ export function StaffAndAuditPage() {
       </FilterBar>
 
       {tab === 'staff' ? (
-        <DataTable rows={filteredStaff} columns={staffCols} rowKey={r => r.id} />
+        <DataTable rows={filteredStaff} columns={staffCols} rowKey={r => r.id} onRowClick={member => { setEditingId(member.id); setNewName(member.name); setNewEmail(member.email); setNewRole(member.role); setFormError(''); setDrawerOpen(true); }} />
       ) : (
         <DataTable rows={filteredLogs} columns={auditCols} rowKey={r => r.id} />
       )}
@@ -219,7 +246,8 @@ export function StaffAndAuditPage() {
         </p>
       </div>
 
-      <SplitDrawer open={drawerOpen} onClose={() => setDrawerOpen(false)} title="Add staff member" subtitle="Assign RBAC role with 2-step login enforced">
+      <ReasonModal open={Boolean(toggleTarget)} title={`${toggleTarget?.active ? 'Suspend' : 'Activate'} demo staff`} description="This changes sample sign-in access. Record the reason." confirmLabel="Confirm" onCancel={() => setToggleTarget(null)} onConfirm={reason => { if (toggleTarget) toggleStaffActive(toggleTarget, reason); }} />
+      <SplitDrawer open={drawerOpen} onClose={() => setDrawerOpen(false)} title={editingId ? 'Edit staff member' : 'Add staff member'} subtitle="Assign sample role with demo two-step sign-in">
         <form onSubmit={handleAddStaff} className="space-y-4">
           <div>
             <label className="block text-xs font-medium text-hh-sub">Full name</label>
@@ -255,8 +283,9 @@ export function StaffAndAuditPage() {
               ))}
             </select>
           </div>
+          {formError && <p role="alert" className="text-xs text-hh-bad">{formError}</p>}
           <button type="submit" className="h-10 w-full rounded-lg bg-hh-primary text-sm font-medium text-white cursor-pointer">
-            Create staff account
+            {editingId ? 'Save staff member' : 'Create staff account'}
           </button>
         </form>
       </SplitDrawer>

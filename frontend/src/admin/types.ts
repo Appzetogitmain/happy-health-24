@@ -87,6 +87,15 @@ export interface Partner {
   staffCount: number;
 }
 
+export interface BranchRecord {
+  id: string;
+  partnerId: string;
+  name: string;
+  city: string;
+  pincode: string;
+  serviceCategory: PartnerCategory;
+}
+
 export type RiderRole =
   | 'delivery'
   | 'phlebotomist'
@@ -116,6 +125,15 @@ export interface Rider {
   docs: ComplianceDoc[];
 }
 
+export interface VehicleRecord {
+  id: string;
+  riderId: string;
+  partnerId: string;
+  plate: string;
+  model: string;
+  serviceRole: RiderRole;
+}
+
 export interface PatientUser {
   id: string;
   name: string;
@@ -125,9 +143,17 @@ export interface PatientUser {
   familyMembers: number;
   bookingsCount: number;
   sosCount: number;
-  status: 'active' | 'deletion_requested';
+  status: 'active' | 'deletion_requested' | 'deleted';
   recordsCount: number;
   sampleRecordSummary: string;
+}
+
+export interface FamilyMemberRecord {
+  id: string;
+  userId: string;
+  name: string;
+  relationship: 'Spouse' | 'Child' | 'Parent' | 'Self';
+  ageBand: 'Under 18' | '18–64' | '65+';
 }
 
 export type BookingKind =
@@ -156,6 +182,7 @@ export interface Booking {
   refundAmount: number;
   disputed: boolean;
   createdAt: string;
+  scheduledAt?: string;
   district: string;
   state: string;
   otpEvents: { label: string; code: string; verifiedAt?: string }[];
@@ -172,9 +199,10 @@ export interface ConciergeRequest {
   noteType: 'photo' | 'voice' | 'both';
   summary: string;
   assignedTo?: string;
-  status: 'new' | 'in_progress' | 'cart_sent' | 'paid';
+  status: 'new' | 'in_progress' | 'cart_sent' | 'accepted' | 'declined' | 'paid';
   createdAt: string;
   cartItems: { name: string; price: number }[];
+  callbackNote?: string;
 }
 
 export interface LiveTrip {
@@ -189,7 +217,7 @@ export interface LiveTrip {
   etaMins: number;
   boardingOtpStatus: 'pending' | 'verified';
   dropOtpStatus: 'pending' | 'verified';
-  status: 'en_route_pickup' | 'on_board' | 'quote_pending';
+  status: 'en_route_pickup' | 'on_board' | 'quote_pending' | 'dropped' | 'no_accept';
 }
 
 export interface EscalationReport {
@@ -203,6 +231,9 @@ export interface EscalationReport {
   summary: string;
   status: 'open' | 'investigating' | 'resolved';
   createdAt: string;
+  owner?: string;
+  contactNote?: string;
+  resolutionReason?: string;
 }
 
 export interface CatalogSpecialty {
@@ -258,6 +289,47 @@ export interface DynamicFinanceRates {
   codEnabledByCategory: Record<string, boolean>;
   riderCashLimit: number;
   effectiveFrom: string;
+}
+
+export interface CommercialPlan {
+  id: 'commission' | 'hybrid' | 'subscription';
+  monthlyFee: number;
+  orderFeePct: number;
+}
+
+export interface SubscriptionBill {
+  id: string;
+  partnerId: string;
+  partnerName: string;
+  plan: CommercialPlan['id'];
+  period: string;
+  amount: number;
+  status: 'due' | 'grace' | 'demo_paid';
+}
+
+export interface Campaign {
+  id: string;
+  code: string;
+  kind: 'coupon' | 'referral';
+  discount: number;
+  budget: number;
+  spent: number;
+  active: boolean;
+}
+
+export interface MembershipOffer {
+  id: string;
+  name: string;
+  months: number;
+  family: boolean;
+  price: number;
+  active: boolean;
+}
+
+export interface RiderPoolConfig {
+  district: string;
+  payPerDelivery: number;
+  active: boolean;
 }
 
 export interface SettlementRecord {
@@ -328,6 +400,7 @@ export interface SupportTicket {
   subject: string;
   status: 'open' | 'in_progress' | 'closed';
   updatedAt: string;
+  notes?: { author: string; body: string; at: string }[];
 }
 
 export interface ReviewModerationItem {
@@ -370,6 +443,33 @@ export interface BannerItem {
   startsAt: string;
 }
 
+export interface AdPlacement {
+  id: string;
+  name: string;
+  district: string;
+  positions: number;
+  reservedPositions: number;
+  sharedLimit: number;
+  weeklyPrice: number;
+  active: boolean;
+}
+
+export interface PartnerAd {
+  id: string;
+  partnerId: string;
+  partnerName: string;
+  placementId: string;
+  position: number;
+  shareMode: 'shared' | 'whole';
+  district: string;
+  weekStart: string;
+  headline: string;
+  status: 'pending' | 'approved' | 'waitlisted' | 'rejected' | 'paused';
+  reason?: string;
+  charge: number;
+  creditAmount: number;
+}
+
 export interface HealthCamp {
   id: string;
   title: string;
@@ -381,6 +481,13 @@ export interface HealthCamp {
   attendedCount: number;
   capacity: number;
   status: 'upcoming' | 'completed';
+}
+
+export interface CampRegistration {
+  id: string;
+  campId: string;
+  attendeeName: string;
+  status: 'joined' | 'waitlisted' | 'attended' | 'cancelled';
 }
 
 export interface MessageTemplate {
