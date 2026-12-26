@@ -1,3 +1,20 @@
+jest.mock('../src/features/auth/reanimated', () => {
+  const View = (props: { children?: unknown }) => (props && props.children) || null;
+  const Animated = { View, Text: View, Image: View, ScrollView: View, createAnimatedComponent: (c: unknown) => c };
+  return {
+    __esModule: true,
+    default: Animated,
+    useSharedValue: (v: unknown) => ({ value: v }),
+    useAnimatedStyle: (fn: () => unknown) => fn(),
+    useAnimatedProps: (fn: () => unknown) => fn(),
+    withTiming: (v: unknown) => v,
+    withSpring: (v: unknown) => v,
+    withRepeat: (v: unknown) => v,
+    withSequence: (...args: unknown[]) => args[args.length - 1],
+    Easing: { linear: (x: unknown) => x, ease: (x: unknown) => x, sin: (x: unknown) => x, inOut: (fn: unknown) => fn },
+    FadeInDown: { duration: () => undefined },
+  };
+});
 import { act, fireEvent, renderRouter, screen } from 'expo-router/testing-library';
 import { router } from 'expo-router';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -20,15 +37,15 @@ const code = async (label: string, value: string) => {
 
 beforeEach(() => AsyncStorage.clear());
 
-it('authenticates a Partner-provisioned rider, opens Pharmacy Dashboard, and completes a delivery', async () => {
+it('authenticates via RiderAuthScreen email & password flow, opens Pharmacy Dashboard, and completes a delivery', async () => {
   await renderRouter('./app');
   await screen.findByText('Choose your language');
   await press('Continue');
 
-  await screen.findByText('Rider Sign In');
-  await type('Email or Login ID', 'RDR-PHARM-01');
+  await screen.findByText('Welcome back');
+  await type('Email / Login ID', 'RDR-PHARM-01');
   await type('Password', 'Hh24@1234');
-  await press('Login');
+  await press('→ Sign in');
 
   await screen.findByText('Pharmacy Dashboard');
   await fireEvent.press(screen.getByRole('switch', { name: 'Online' }));

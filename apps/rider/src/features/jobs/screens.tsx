@@ -14,6 +14,7 @@ import type { Job } from '../../job-types/types';
 import { useStore } from '../../lib/store';
 import { StepPanel } from '../../steps';
 import { BookingCard } from '../../components/rider/BookingCard';
+import { TabBottomSpacer } from '../../components/rider/TabBottomSpacer';
 import { advance, refusal, stepOf } from './rules';
 
 const bookingTabs: Job['status'][] = ['active', 'done', 'rejected'];
@@ -61,6 +62,7 @@ export function Requests() {
       ) : (
         <Empty image="clipboard" title={tx('No requests right now')} text={tx('Incoming service requests will appear here.')} />
       )}
+      <TabBottomSpacer />
     </Screen>
   );
 }
@@ -86,6 +88,7 @@ export function Jobs() {
       ) : (
         <Empty image="clipboard" title={tx('No bookings here')} />
       )}
+      <TabBottomSpacer />
     </Screen>
   );
 }
