@@ -1,42 +1,226 @@
 import type { LanguageCode } from '@shared/i18n/languages';
 import { makeStore } from '@core/store';
-import { blocked, type Doc } from '@core/rules';
-import { categories, type CategoryId, type Person, type Service } from '../categories/registry';
+import { blocked, docState, type Doc } from '@core/rules';
+import {
+  categories,
+  defaultAds,
+  defaultBatches,
+  defaultBranches,
+  defaultDeliverySettings,
+  defaultLabSlots,
+  defaultReviews,
+  defaultSchedule,
+  defaultTickets,
+  defaultVehicles,
+  type Branch,
+  type CategoryId,
+  type DeliverySettings,
+  type DisputeItem,
+  type LabSlot,
+  type PayoutBatch,
+  type Person,
+  type PromoAd,
+  type ReviewItem,
+  type ScheduleDay,
+  type Service,
+  type ServiceDetailData,
+  type SupportTicket,
+  type Vehicle,
+} from '../categories/registry';
 import type { Booking } from '../engines/flow';
+import type { PlanId } from '../engines/money';
+
+export type ThemeChoice = 'light' | 'dark' | 'phone';
+export type AccountRole = 'owner' | 'manager';
+
+export type DocReview = {
+  status: 'pending' | 'approved' | 'rejected';
+  reason?: string;
+};
+
+export type NotificationPrefs = {
+  whatsapp: boolean;
+  orderAlerts: boolean;
+  expiryReminders: boolean;
+  payoutAlerts: boolean;
+};
 
 export type State = {
   language?: LanguageCode;
+  theme?: ThemeChoice;
+  contrast?: boolean;
+  textScale?: number;
   phone?: string;
   verified: boolean;
+  appPin?: string;
+  biometricOn?: boolean;
+  role?: AccountRole;
+  /** Primary active category shown in dashboard tools/bookings. */
   category?: CategoryId;
-  business?: { name: string; owner: string; address: string; pincode: string; photo: string };
+  /** All services the partner has selected on the dashboard (supports multi-service partners). */
+  selectedCategories: CategoryId[];
+  /** Service-specific details entered by the partner after picking each service. */
+  serviceDetails: Partial<Record<CategoryId, ServiceDetailData>>;
+  /** Basic registration collected once before entering the dashboard. */
+  business?: {
+    name: string;
+    owner: string;
+    city?: string;
+    address: string;
+    pincode: string;
+    photo: string;
+    pan?: string;
+    mapPin?: [number, number];
+    photos?: string[];
+  };
   docs: Record<string, Doc>;
-  bank?: { account: string; ifsc: string; gstin: string };
+  docReviews?: Record<string, DocReview>;
+  bank?: { account: string; ifsc: string; gstin: string; pan?: string };
+  plan?: PlanId;
+  agreementAcceptedAt?: string;
   submitted: boolean;
   approved: boolean;
+  online?: boolean;
+  holidayUntil?: string;
+  autoAssignStaff?: boolean;
+  branches?: Branch[];
+  activeBranchId?: string;
+  deliverySettings?: DeliverySettings;
+  doctorSpecialty?: string;
+  doctorSubSpecialty?: string;
+  doctorSlotLength?: number;
+  doctorFollowUpDays?: number;
+  weeklyOff?: string[];
+  schedule?: ScheduleDay[];
+  vehicles?: Vehicle[];
+  labSlots?: LabSlot[];
   bookings: Booking[];
   services: Service[];
   staff: Person[];
+  payoutBatches?: PayoutBatch[];
+  codFeeBalance?: number;
+  reviews?: ReviewItem[];
+  disputes?: DisputeItem[];
+  tickets?: SupportTicket[];
+  ads?: PromoAd[];
+  waitlist?: { id: string; placement: string; district: string; week: string }[];
+  notifications?: NotificationPrefs;
 };
 
-export const initial: State = { verified: false, docs: {}, submitted: false, approved: false, bookings: [], services: [], staff: [] };
+export const initial: State = {
+  language: 'en',
+  theme: 'phone',
+  contrast: false,
+  textScale: 1,
+  verified: false,
+  role: 'owner',
+  biometricOn: false,
+  selectedCategories: [],
+  serviceDetails: {},
+  docs: {},
+  docReviews: {},
+  submitted: false,
+  approved: false,
+  online: true,
+  autoAssignStaff: false,
+  branches: defaultBranches,
+  activeBranchId: defaultBranches[0]!.id,
+  deliverySettings: defaultDeliverySettings,
+  doctorSpecialty: 'General Medicine',
+  doctorSubSpecialty: 'Diabetes & Internal Care',
+  doctorSlotLength: 15,
+  doctorFollowUpDays: 7,
+  weeklyOff: ['Sun'],
+  schedule: defaultSchedule,
+  vehicles: defaultVehicles,
+  labSlots: defaultLabSlots,
+  bookings: [],
+  services: [],
+  staff: [],
+  payoutBatches: defaultBatches,
+  codFeeBalance: 180,
+  reviews: defaultReviews,
+  disputes: [],
+  tickets: defaultTickets,
+  ads: defaultAds,
+  waitlist: [],
+  notifications: { whatsapp: true, orderAlerts: true, expiryReminders: true, payoutAlerts: true },
+};
 
-export const { Provider, useStore } = makeStore<State>('partner.v1', initial);
+export const { Provider, useStore } = makeStore<State>('partner.v2', initial);
 
-/** Choosing a category loads its sample work. */
-export const chooseCategory = (category: CategoryId): Partial<State> => {
+/** Toggling a service on the dashboard adds/removes it and seeds sample work for the first/primary active service. */
+export const toggleSelectedCategory = (s: State, id: CategoryId): Partial<State> => {
+  const current = s.selectedCategories ?? [];
+  const exists = current.includes(id);
+  const nextSelected = exists ? current.filter(x => x !== id) : [...current, id];
+  const nextPrimary = exists ? (s.category === id ? nextSelected[0] : s.category) : (s.category ?? id);
+
+  if (!exists && !s.category) {
+    const c = categories[id];
+    return {
+      selectedCategories: nextSelected,
+      category: id,
+      bookings: c.bookings,
+      services: c.services,
+      staff: c.staff,
+      approved: true,
+    };
+  }
+  if (nextPrimary && nextPrimary !== s.category) {
+    const c = categories[nextPrimary];
+    return {
+      selectedCategories: nextSelected,
+      category: nextPrimary,
+      bookings: c.bookings,
+      services: c.services,
+      staff: c.staff,
+      approved: true,
+    };
+  }
+  return { selectedCategories: nextSelected, category: nextPrimary };
+};
+
+/** Switches the active workspace category among chosen services. */
+export const chooseCategory = (category: CategoryId, currentSelected: CategoryId[] = []): Partial<State> => {
   const c = categories[category];
-  return { category, bookings: c.bookings, services: c.services, staff: c.staff, docs: {}, submitted: false, approved: false };
+  const selectedCategories = currentSelected.includes(category) ? currentSelected : [...currentSelected, category];
+  return {
+    category,
+    selectedCategories,
+    bookings: c.bookings,
+    services: c.services,
+    staff: c.staff,
+    approved: true,
+  };
 };
 
-export const listingHidden = (s: State) => !!s.category && blocked(categories[s.category].docs, s.docs);
+/**
+ * Test builds: photo and document uploads show but are not required, so testers can go straight through.
+ * Set to true before release.
+ */
+export const PHOTOS_REQUIRED = false;
 
-/** The first thing still to be done. */
+/** Counts disputes that still require a partner reply with evidence. */
+export const openDisputesCount = (s: State) => (s.disputes ?? []).filter(d => d.status === 'open').length;
+
+/** Missing documents hide a listing only when photos are required. An expired one always does. */
+export const listingHidden = (s: State) => {
+  if (!s.category) {
+    return false;
+  }
+  const specs = categories[s.category].docs;
+  return PHOTOS_REQUIRED ? blocked(specs, s.docs) : specs.some(sp => docState(sp, s.docs[sp.id]) === 'expired');
+};
+
+/**
+ * Streamlined Partner flow:
+ * Fast Splash -> Login (with optional Language pill & Register CTA)
+ * - Existing / Login path: Mobile -> OTP -> Dashboard (or Registration if incomplete)
+ * - New / Register path: Register -> Registration -> OTP -> Dashboard
+ */
 export function nextPath(s: State) {
-  if (!s.language) return '/language';
   if (!s.verified) return '/login';
-  if (!s.category) return '/category';
   if (!s.business) return '/business';
-  if (!s.submitted) return s.bank ? '/documents' : '/bank-tax';
-  return s.approved ? '/today' : '/status';
+  return '/today';
 }

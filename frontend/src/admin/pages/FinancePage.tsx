@@ -1,48 +1,61 @@
 import { CheckCircle2, Download, Save } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import { DataTable, PageHeader, StatusBadge, formatInr, type Column } from '../components/ui';
 import { useAdmin } from '../store/adminStore';
-import type { InvoiceRecord, RefundRecord, Rider, SettlementRecord } from '../types';
+import { csvCell } from '../store/csv';
+import { processDemoRefund } from '../store/demoRules';
+import type { CodSettlementEntry, InvoiceRecord, RefundRecord, Rider, SettlementRecord } from '../types';
 
 export function FinancePage() {
   const { state, updateState, logAction } = useAdmin();
-  const [tab, setTab] = useState<'settlements' | 'rates' | 'cod' | 'refunds' | 'invoices'>('settlements');
+  const [params] = useSearchParams();
+  const requestedTab = params.get('tab');
+  const [tab, setTab] = useState<'settlements' | 'rates' | 'cod' | 'refunds' | 'invoices'>(requestedTab === 'cod' || requestedTab === 'refunds' || requestedTab === 'invoices' ? requestedTab : 'settlements');
   const [ratesDraft, setRatesDraft] = useState(state.financeRates);
   const [savedNotice, setSavedNotice] = useState(false);
+  const [codRiderId, setCodRiderId] = useState<string | null>(null);
+  const [codReference, setCodReference] = useState('');
+  const [codMode, setCodMode] = useState<'UPI' | 'Cash desk'>('UPI');
 
   const settlePayout = (rec: SettlementRecord) => {
-    const ref = `UTR${Math.floor(1000000000 + Math.random() * 8999999999)}`;
     updateState(prev => ({
       ...prev,
-      settlements: prev.settlements.map(s => (s.id === rec.id ? { ...s, status: 'settled', bankRef: ref } : s)),
+      settlements: prev.settlements.map(s => (s.id === rec.id ? { ...s, status: 'settled', bankRef: undefined } : s)),
     }));
-    logAction('Released partner settlement', `${rec.partnerName} (${formatInr(rec.netPayout)}, ${ref})`);
+    logAction('Marked demo partner settlement paid', `${rec.partnerName} (${formatInr(rec.netPayout)})`);
   };
 
   const settleRiderCod = (rider: Rider) => {
-    if (rider.cashHeld <= 0) return;
-    const ref = `UPI-${Math.floor(1000000000 + Math.random() * 8999999999)}`;
+    if (rider.cashHeld <= 0 || !/^[A-Za-z0-9-]{6,40}$/.test(codReference.trim())) return;
     updateState(prev => ({
       ...prev,
       riders: prev.riders.map(r => (r.id === rider.id ? { ...r, cashHeld: 0, cashBlocked: false } : r)),
       codSettlements: [
         {
-          id: `COD-${Math.floor(100 + Math.random() * 899)}`,
+          id: crypto.randomUUID(),
           riderId: rider.id,
           riderName: rider.name,
           amount: rider.cashHeld,
-          mode: 'UPI',
-          reference: ref,
+          mode: codMode,
+          reference: codReference.trim(),
           date: '2026-12-25 12:15',
         },
         ...prev.codSettlements,
       ],
     }));
-    logAction('Settled rider COD balance', `${rider.name} (${formatInr(rider.cashHeld)}, ${ref})`);
+    logAction('Recorded demo rider COD receipt', `${rider.name} (${formatInr(rider.cashHeld)}, ${codReference.trim()})`);
+    setCodRiderId(null);
+    setCodReference('');
   };
 
   const saveRates = (e: FormEvent) => {
     e.preventDefault();
+    const percentages = [ratesDraft.defaultCommissionPct, ratesDraft.gstOnFeePct, ratesDraft.tcsGoodsPct,
+      ratesDraft.tdsPct, ratesDraft.insuranceGstPct];
+    if (percentages.some(rate => !Number.isFinite(rate) || rate < 0 || rate > 100) ||
+      !Number.isFinite(ratesDraft.riderCashLimit) || ratesDraft.riderCashLimit <= 0 ||
+      ratesDraft.tokenAdvancePct < 20 || ratesDraft.tokenAdvancePct > 30 || !ratesDraft.effectiveFrom) return;
     updateState(prev => ({
       ...prev,
       financeRates: ratesDraft,
@@ -92,12 +105,13 @@ export function FinancePage() {
             onClick={() => settlePayout(r)}
             className="h-8 rounded-lg bg-hh-primary px-3 text-xs font-medium text-white cursor-pointer"
           >
-            Pay out
+            Mark demo paid
           </button>
         ) : (
-          <span className="text-xs tabular-nums text-hh-sub">{r.bankRef ?? '—'}</span>
+          <span className="text-xs tabular-nums text-hh-sub">{r.status === 'settled' ? r.bankRef ?? 'Demo paid · no bank transfer' : r.bankRef ?? '—'}</span>
         ),
     },
+    { key: 'details', header: 'Record', render: row => <Link to={`/admin/finance/settlements/${row.id}`} className="text-xs font-medium text-hh-link">Open details →</Link> },
   ];
 
   const codCols: Column<Rider>[] = [
@@ -126,10 +140,10 @@ export function FinancePage() {
         r.cashHeld > 0 ? (
           <button
             type="button"
-            onClick={() => settleRiderCod(r)}
+            onClick={() => setCodRiderId(r.id)}
             className="h-8 rounded-lg bg-hh-primary px-3 text-xs font-medium text-white cursor-pointer"
           >
-            Mark settled
+            Record receipt
           </button>
         ) : (
           <span className="text-xs text-hh-sub">Cleared</span>
@@ -142,7 +156,23 @@ export function FinancePage() {
     { key: 'patient', header: 'Patient', render: r => r.patientName },
     { key: 'source', header: 'Original source', render: r => r.source },
     { key: 'amount', header: 'Amount', align: 'right', render: r => formatInr(r.amount) },
-    { key: 'status', header: 'Status', render: r => <StatusBadge label={r.status} tone={r.status === 'processed' ? 'good' : 'warn'} /> },
+    { key: 'status', header: 'Status', render: r => <StatusBadge label={r.status === 'processed' ? 'Demo processed' : 'Queued (demo)'} tone={r.status === 'processed' ? 'good' : 'warn'} /> },
+    { key: 'action', header: 'Action', align: 'right', render: r => r.status === 'pending' ? (
+      <button type="button" onClick={() => {
+        updateState(prev => processDemoRefund(prev, r));
+        logAction('Marked demo refund processed', `${r.id} (${formatInr(r.amount)})`);
+      }} className="h-8 rounded-lg border border-hh-line px-2.5 text-xs font-medium text-hh-link cursor-pointer">Mark demo processed</button>
+    ) : <span className="text-xs text-hh-sub">Completed in demo</span> },
+    { key: 'details', header: 'Record', render: row => <Link to={`/admin/finance/refunds/${row.id}`} className="text-xs font-medium text-hh-link">Open details →</Link> },
+  ];
+
+  const receiptCols: Column<CodSettlementEntry>[] = [
+    { key: 'rider', header: 'Rider', render: row => <Link to={`/admin/riders/${row.riderId}`} className="text-hh-link">{row.riderName}</Link> },
+    { key: 'amount', header: 'Amount', align: 'right', render: row => formatInr(row.amount) },
+    { key: 'mode', header: 'Mode', render: row => row.mode },
+    { key: 'reference', header: 'Reference', render: row => row.reference },
+    { key: 'date', header: 'Date', render: row => row.date },
+    { key: 'details', header: 'Record', render: row => <Link to={`/admin/finance/cod/${row.id}`} className="text-xs font-medium text-hh-link">Open details →</Link> },
   ];
 
   const invoiceCols: Column<InvoiceRecord>[] = [
@@ -154,13 +184,23 @@ export function FinancePage() {
       key: 'dl',
       header: 'Export',
       align: 'right',
-      render: () => (
-        <button type="button" className="inline-flex h-8 items-center gap-1 rounded-lg border border-hh-line px-2.5 text-xs font-medium text-hh-link cursor-pointer">
+      render: r => (
+        <button type="button" onClick={() => {
+          const cells = ['id', 'type', 'partnerName', 'period', 'amount', 'taxAmount', 'issuedAt'] as const;
+          const csv = `${cells.join(',')}\n${cells.map(key => csvCell(r[key])).join(',')}\n`;
+          const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
+          const link = document.createElement('a');
+          link.href = url;
+          link.download = `${r.id}.csv`;
+          link.click();
+          URL.revokeObjectURL(url);
+        }} className="inline-flex h-8 items-center gap-1 rounded-lg border border-hh-line px-2.5 text-xs font-medium text-hh-link cursor-pointer">
           <Download className="h-3.5 w-3.5" strokeWidth={1.5} />
-          PDF
+          Demo CSV
         </button>
       ),
     },
+    { key: 'details', header: 'Record', render: row => <Link to={`/admin/finance/invoices/${row.id}`} className="text-xs font-medium text-hh-link">Open details →</Link> },
   ];
 
   return (
@@ -194,7 +234,20 @@ export function FinancePage() {
       </div>
 
       {tab === 'settlements' && <DataTable rows={state.settlements} columns={settlementCols} rowKey={r => r.id} />}
-      {tab === 'cod' && <DataTable rows={state.riders} columns={codCols} rowKey={r => r.id} />}
+      {tab === 'cod' && <>
+        <DataTable rows={state.riders} columns={codCols} rowKey={r => r.id} />
+        <h2 className="pt-4 text-sm font-semibold text-hh-ink">Recorded sample COD receipts</h2>
+        <DataTable rows={state.codSettlements} columns={receiptCols} rowKey={r => r.id} />
+        {codRiderId && (() => {
+          const rider = state.riders.find(item => item.id === codRiderId);
+          return rider ? <form onSubmit={event => { event.preventDefault(); settleRiderCod(rider); }} className="rounded-xl border border-hh-line bg-hh-surface p-4 space-y-3">
+            <h3 className="text-sm font-semibold text-hh-ink">Record demo receipt · {rider.name} · {formatInr(rider.cashHeld)}</h3>
+            <select value={codMode} onChange={event => setCodMode(event.target.value as 'UPI' | 'Cash desk')} aria-label="Receipt mode" className="h-9 rounded-lg border border-hh-line px-3"><option>UPI</option><option>Cash desk</option></select>
+            <input required pattern="[A-Za-z0-9-]{6,40}" value={codReference} onChange={event => setCodReference(event.target.value)} placeholder="Receipt reference supplied by staff" aria-label="Receipt reference" className="h-9 rounded-lg border border-hh-line px-3" />
+            <div className="flex gap-2"><button type="submit" className="h-9 rounded-lg bg-hh-primary px-3 text-xs font-medium text-white">Record demo receipt</button><button type="button" onClick={() => setCodRiderId(null)} className="h-9 rounded-lg border border-hh-line px-3 text-xs">Cancel</button></div>
+          </form> : null;
+        })()}
+      </>}
       {tab === 'refunds' && <DataTable rows={state.refunds} columns={refundCols} rowKey={r => r.id} />}
       {tab === 'invoices' && <DataTable rows={state.invoices} columns={invoiceCols} rowKey={r => r.id} />}
 

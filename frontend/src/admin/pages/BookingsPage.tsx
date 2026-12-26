@@ -1,16 +1,21 @@
 import { Check, Lock, RefreshCw, XCircle } from 'lucide-react';
 import { useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import { DataTable, FilterBar, PageHeader, ReasonModal, SplitDrawer, StatusBadge, formatInr, type Column } from '../components/ui';
 import { useAdmin } from '../store/adminStore';
+import { cancelDemoBooking, cancellationWindow, eligibleRiders } from '../store/demoRules';
 import type { Booking } from '../types';
 
 export function BookingsPage() {
-  const { state, updateState, logAction } = useAdmin();
+  const [params] = useSearchParams();
+  const { auth, state, updateState, logAction } = useAdmin();
+  const canOperate = auth.role === 'super_admin' || auth.role === 'operations';
   const [search, setSearch] = useState('');
   const [kindFilter, setKindFilter] = useState('all');
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(params.get('id'));
   const [revealedBookingIds, setRevealedBookingIds] = useState<Record<string, boolean>>({});
   const [reasonTarget, setReasonTarget] = useState<Booking | null>(null);
+  const [cancelTarget, setCancelTarget] = useState<Booking | null>(null);
   const [reassignRider, setReassignRider] = useState('');
 
   const filtered = state.bookings.filter(b => {
@@ -23,24 +28,34 @@ export function BookingsPage() {
 
   const selected = state.bookings.find(b => b.id === selectedId) ?? null;
 
-  const cancelBooking = (b: Booking) => {
+  const handleReassign = (b: Booking) => {
+    if (!canOperate) return;
+    const rider = eligibleRiders(b, state.riders, state.financeRates.riderCashLimit)
+      .find(item => item.id === reassignRider && item.name !== b.riderName);
+    if (!rider) return;
     updateState(prev => ({
       ...prev,
-      bookings: prev.bookings.map(item =>
-        item.id === b.id ? { ...item, status: 'cancelled', refundAmount: item.paidAmount } : item,
-      ),
+      bookings: prev.bookings.map(item => (item.id === b.id ? { ...item, riderName: rider.name } : item)),
     }));
-    logAction('Cancelled booking on behalf of user/partner', `${b.id} (Refund ${formatInr(b.paidAmount)})`);
+    logAction('Reassigned rider/staff in admin demo', `${b.id}: ${b.riderName ?? 'unassigned'} -> ${rider.name}`);
+    setReassignRider('');
   };
 
-  const handleReassign = (b: Booking) => {
-    if (!reassignRider.trim()) return;
-    updateState(prev => ({
-      ...prev,
-      bookings: prev.bookings.map(item => (item.id === b.id ? { ...item, riderName: reassignRider.trim() } : item)),
-    }));
-    logAction('Reassigned rider/staff', `${b.id} -> ${reassignRider.trim()}`);
-    setReassignRider('');
+  const handleCancellation = (booking: Booking, reason: string) => {
+    if (!canOperate) return;
+    if (cancellationWindow(booking) === 'full_refund') {
+      updateState(prev => cancelDemoBooking(prev, booking));
+      logAction('Cancelled sample booking; full refund queued', booking.id, reason);
+    } else if (cancellationWindow(booking) === 'review') {
+      updateState(prev => prev.supportTickets.some(ticket => ticket.subject.includes(booking.id)) ? prev : ({
+        ...prev,
+        supportTickets: [{ id: `TKT-${booking.id}`, requester: booking.patientName, role: 'User',
+          subject: `${booking.id} late cancellation review: ${reason}`, status: 'open', updatedAt: '2026-12-25 12:00' },
+          ...prev.supportTickets],
+      }));
+      logAction('Requested late cancellation review (demo)', booking.id, reason);
+    }
+    setCancelTarget(null);
   };
 
   const cols: Column<Booking>[] = [
@@ -54,6 +69,7 @@ export function BookingsPage() {
         </div>
       ),
     },
+    { key: 'profile', header: 'Details', align: 'right', render: booking => <Link to={`/admin/bookings/${booking.id}`} onClick={event => event.stopPropagation()} className="text-xs font-medium text-hh-link">Open details →</Link> },
     {
       key: 'kind',
       header: 'Service',
@@ -145,7 +161,7 @@ export function BookingsPage() {
                 <div key={otp.label} className="flex items-center justify-between text-xs">
                   <span className="text-hh-ink">{otp.label}</span>
                   <span className="tabular-nums font-medium text-hh-link">
-                    Code {otp.code} · {otp.verifiedAt ? `Verified ${otp.verifiedAt}` : 'Pending'}
+                    {otp.verifiedAt ? `Verified ${otp.verifiedAt}` : 'Pending'}
                   </span>
                 </div>
               ))}
@@ -171,7 +187,7 @@ export function BookingsPage() {
               <div className="rounded-xl border border-hh-line bg-hh-bg p-4 space-y-2">
                 <div className="text-xs font-medium text-hh-sub">Attached prescription / clinical note (A5)</div>
                 {revealedBookingIds[selected.id] ? (
-                  <p className="text-xs text-hh-ink">{selected.healthRecordText}</p>
+                  <div><p className="text-xs text-hh-ink">{selected.healthRecordText}</p><button type="button" onClick={() => setRevealedBookingIds(prev => ({ ...prev, [selected.id]: false }))} className="mt-2 text-xs font-medium text-hh-link">Hide note</button></div>
                 ) : (
                   <button
                     type="button"
@@ -185,7 +201,7 @@ export function BookingsPage() {
               </div>
             )}
 
-            <div className="rounded-xl border border-hh-line bg-hh-bg p-4 space-y-3">
+            {canOperate && <div className="rounded-xl border border-hh-line bg-hh-bg p-4 space-y-3">
               <div className="text-xs font-medium text-hh-sub">Operations actions (E4)</div>
               <div className="flex gap-2">
                 <select
@@ -195,8 +211,9 @@ export function BookingsPage() {
                   aria-label="Select rider to reassign"
                 >
                   <option value="">Choose rider to reassign</option>
-                  {state.riders.map(r => (
-                    <option key={r.id} value={r.name}>
+                  {eligibleRiders(selected, state.riders, state.financeRates.riderCashLimit)
+                    .filter(r => r.name !== selected.riderName).map(r => (
+                    <option key={r.id} value={r.id}>
                       {r.name} ({r.role})
                     </option>
                   ))}
@@ -204,23 +221,24 @@ export function BookingsPage() {
                 <button
                   type="button"
                   onClick={() => handleReassign(selected)}
-                  className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-hh-primary px-3 text-xs font-medium text-white cursor-pointer"
+                  disabled={!reassignRider}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-hh-primary px-3 text-xs font-medium text-white disabled:opacity-40 cursor-pointer"
                 >
                   <RefreshCw className="h-3.5 w-3.5" strokeWidth={1.5} />
                   Reassign
                 </button>
               </div>
-              {selected.status !== 'cancelled' && (
-                <button
-                  type="button"
-                  onClick={() => cancelBooking(selected)}
-                  className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-hh-red/30 bg-hh-red-tint px-3 text-xs font-medium text-hh-bad cursor-pointer"
-                >
-                  <XCircle className="h-3.5 w-3.5" strokeWidth={1.5} />
-                  Cancel booking & trigger refund
-                </button>
+              {eligibleRiders(selected, state.riders, state.financeRates.riderCashLimit).filter(r => r.name !== selected.riderName).length === 0 && (
+                <p className="text-xs text-hh-sub">No eligible alternative is online with the required role, documents and cash capacity.</p>
               )}
-            </div>
+              {cancellationWindow(selected) !== 'unavailable' ? (
+                <button type="button" onClick={() => setCancelTarget(selected)}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-hh-red/30 bg-hh-red-tint px-3 text-xs font-medium text-hh-bad cursor-pointer">
+                  <XCircle className="h-3.5 w-3.5" strokeWidth={1.5} />
+                  {cancellationWindow(selected) === 'full_refund' ? 'Cancel & queue full demo refund' : 'Request late cancellation review'}
+                </button>
+              ) : <p className="text-xs text-hh-sub">Cancellation is unavailable for an active, completed, disputed, or unscheduled sample booking.</p>}
+            </div>}
           </div>
         )}
       </SplitDrawer>
@@ -236,6 +254,16 @@ export function BookingsPage() {
           setRevealedBookingIds(prev => ({ ...prev, [reasonTarget.id]: true }));
           setReasonTarget(null);
         }}
+      />
+      <ReasonModal
+        open={Boolean(cancelTarget)}
+        title={cancelTarget && cancellationWindow(cancelTarget) === 'full_refund' ? 'Cancel sample booking' : 'Request cancellation review'}
+        description={cancelTarget && cancellationWindow(cancelTarget) === 'full_refund'
+          ? `This service is at least two hours away. A full ${formatInr(cancelTarget.paidAmount)} refund will be queued in the admin demo.`
+          : 'The service is less than two hours away. This opens a support review without deciding a charge.'}
+        confirmLabel="Confirm"
+        onCancel={() => setCancelTarget(null)}
+        onConfirm={reason => { if (cancelTarget) handleCancellation(cancelTarget, reason); }}
       />
     </div>
   );
