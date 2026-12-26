@@ -12,6 +12,7 @@ import { inr } from '@core/rules';
 import { jobTypes } from '../../job-types/registry';
 import { useStore } from '../../lib/store';
 import { CASH_LIMIT } from '../jobs/rules';
+import { TabBottomSpacer } from '../../components/rider/TabBottomSpacer';
 
 const periodMeta = [
   { label: 'Today', multiplier: 1, baseOrders: 0, baseIncentive: 0 },
@@ -122,6 +123,7 @@ export function Earnings() {
           <Empty image="clipboard" title={tx('No completed orders yet')} text={tx('Completed orders and incentives will appear here.')} />
         )}
       </Section>
+      <TabBottomSpacer />
     </Screen>
   );
 }
