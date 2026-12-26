@@ -1,28 +1,29 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, Image, Pressable, ScrollView, type ScrollViewInstance, StatusBar, useWindowDimensions, View } from 'react-native';
+import { AccessibilityInfo, Image, type LayoutChangeEvent, Pressable, ScrollView, type ScrollViewInstance, StatusBar, useWindowDimensions, View } from 'react-native';
+import Svg, { ClipPath, Defs, G, Path } from 'react-native-svg';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useIsFocused } from '@react-navigation/native';
 import { useTranslation } from 'react-i18next';
-import { ALargeSmall, Bell, ChevronDown, Languages, MapPin, Mic, Phone, Search, Users, Video, type LucideIcon } from '@shared/icons';
-import { colors, radius, space, themed } from '@shared/theme';
+import { Bell, ChevronDown, MapPin, Mic, Phone, Search, Video } from '@shared/icons';
+import { colors, isDark, radius, space, themed } from '@shared/theme';
 import { photos } from '@shared/images';
-import { languages, useTx } from '@shared/i18n';
+import { useTx } from '@shared/i18n';
 import { Button, Photo, Rating, Row, Section, SectionTitle, ServiceImage, T } from '@shared/components/ui';
 import { callEmergency } from '../components/Screen';
-import { useSession } from '../store/session';
-import { seniorMode, useDemo, usePeople } from '../store/demo';
+import { useDemo } from '../store/demo';
 import { useSos } from '../components/useSos';
 import { availableDoctors, concerns, refill, services } from '../data/home';
 import { useNav } from '../navigation/routes';
 import { dayLabel } from '../utils/format';
 import { openVisit } from './BookingArea';
 import { useAlerts } from './AccountArea';
+import { AddressPickerSheet } from './HomeArea';
 
 export function HomeScreen() {
   const focused = useIsFocused();
   return (
     <>
-      {focused ? <StatusBar barStyle="light-content" /> : null}
+      {focused ? <StatusBar barStyle={isDark() ? 'light-content' : 'dark-content'} /> : null}
       <FullHome />
     </>
   );
@@ -33,16 +34,20 @@ function FullHome() {
   const tx = useTx();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
+  const [headerBox, setHeaderBox] = useState({ w: 0, h1: 62, h2: 58 });
+  const [pickingAddress, setPickingAddress] = useState(false);
   const nav = useNav();
-  const { session } = useSession();
-  const { demo, set } = useDemo();
+  const { demo } = useDemo();
   const sos = useSos();
-  const people = usePeople();
   const alerts = useAlerts();
   const unread = alerts.filter(a => !demo.readAlerts.includes(a.id)).length;
-  const [choosing, setChoosing] = useState(false);
-  const person = people.some(p => p.id === demo.activePerson) ? demo.activePerson : 'Myself';
-  const language = languages.find(l => l.code === (session.language ?? 'en'));
+  const headerW = headerBox.w || width;
+  const onBandLayout = (band: 'h1' | 'h2') => (e: LayoutChangeEvent) => {
+    const { width: lw, height: lh } = e.nativeEvent.layout;
+    setHeaderBox(prev =>
+      Math.abs(lw - prev.w) > 0.5 || Math.abs(lh - prev[band]) > 0.5 ? { ...prev, w: lw, [band]: lh } : prev,
+    );
+  };
   // Four equal columns on phones, more on tablets.
   const columns = width >= 600 ? 8 : 4;
   const cell = { width: Math.floor((width - space.gutter * 2 - 12 * (columns - 1)) / columns) };
@@ -64,17 +69,20 @@ function FullHome() {
 
   return (
     <View style={styles.page}>
-      <View style={[styles.top, { paddingTop: insets.top + 10 }]}>
+      <View style={[styles.statusBand, { height: insets.top }]} />
+      <ScrollView style={styles.fill} stickyHeaderIndices={[1]} showsVerticalScrollIndicator={false}>
+      <View style={styles.top} onLayout={onBandLayout('h1')}>
+        <HeaderPattern width={headerW} height={headerBox.h1} totalHeight={headerBox.h1 + headerBox.h2} offsetY={0} />
         <Row gap={8}>
-          <MapPin size={20} color={colors.white} />
-          <Pressable style={styles.fill} onPress={() => nav.navigate('AddressPicker')} accessibilityRole="button">
+          <MapPin size={20} color={colors.ink} />
+          <Pressable style={styles.fill} onPress={() => setPickingAddress(true)} accessibilityRole="button">
             <Row gap={3}>
-              <T size={14} weight={700} color={colors.white}>
+              <T size={14} weight={700} color={colors.ink}>
                 {tx(address?.label ?? 'Add address')}
               </T>
-              <ChevronDown size={15} color={colors.white} />
+              <ChevronDown size={15} color={colors.ink} />
             </Row>
-            <T size={11} color={colors.onDeep} numberOfLines={1}>
+            <T size={11} color={colors.sub} numberOfLines={1}>
               {address?.line ?? ''}
             </T>
           </Pressable>
@@ -89,10 +97,19 @@ function FullHome() {
             accessibilityLabel={unread ? tx('Notifications, {{n}} new', { n: unread }) : tx('Notifications')}
             hitSlop={6}
             style={styles.bell}>
-            <Bell size={21} color={colors.white} />
+            <Bell size={21} color={colors.ink} />
             {unread ? <View style={styles.bellDot} /> : null}
           </Pressable>
         </Row>
+      </View>
+      <View onLayout={onBandLayout('h2')}>
+        <HeaderPattern
+          width={headerW}
+          height={headerBox.h2}
+          totalHeight={headerBox.h1 + headerBox.h2}
+          offsetY={headerBox.h1}
+          bottomRadius={26}
+        />
         <Pressable style={styles.search} onPress={() => nav.navigate('Search')} accessibilityRole="search">
           <Search size={18} color={colors.sub} />
           <T size={13.5} color={colors.sub} style={styles.fill} numberOfLines={1}>
@@ -100,47 +117,9 @@ function FullHome() {
           </T>
           <Mic size={18} color={colors.link} />
         </Pressable>
-        <Row gap={8}>
-          <Pill
-            icon={Users}
-            title={tx('For {{name}}', { name: tx(person) })}
-            label={tx('Choose family member')}
-            open={choosing}
-            onPress={() => setChoosing(!choosing)}
-          />
-          <Pill
-            icon={Languages}
-            title={language?.name ?? 'English'}
-            label={tx('Change language')}
-            onPress={() => nav.navigate('Language', { change: true })}
-          />
-          <Pill
-            icon={ALargeSmall}
-            title={demo.contrast ? tx('Large on') : tx('Large text')}
-            label={tx('Large text and high contrast')}
-            onPress={() => set(seniorMode)}
-          />
-        </Row>
-        {choosing ? (
-          <Row gap={8} style={styles.wrap}>
-            {people.map(p => (
-              <Pill
-                key={p.id}
-                on={p.id === person}
-                title={tx(p.id)}
-                label={p.name}
-                onPress={() => {
-                  set(d => ({ ...d, activePerson: p.id }));
-                  setChoosing(false);
-                }}
-              />
-            ))}
-            <Pill title={tx('My family')} label={tx('My family')} onPress={() => nav.navigate('FamilyCluster')} />
-          </Row>
-        ) : null}
       </View>
 
-      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+      <View style={styles.content}>
         <Section>
           <View style={styles.grid}>
             {services.map(s => {
@@ -322,7 +301,9 @@ function FullHome() {
         <T size={11.5} color={colors.sub} style={styles.sample}>
           {t('home.sample')}
         </T>
+      </View>
       </ScrollView>
+      <AddressPickerSheet visible={pickingAddress} onClose={() => setPickingAddress(false)} />
     </View>
   );
 }
@@ -350,41 +331,85 @@ function useSlides(count: number, step: number) {
   return { ref, stop: () => setOn(false) };
 }
 
-function Pill({
-  icon: Icon,
-  title,
-  label,
-  on,
-  open,
-  onPress,
+/** Scales the 400x104 header ribbon into exact view coords; Android SVG ignores preserveAspectRatio="none" and View bottom-radius clipping. */
+export function headerBandPaths(width: number, height: number, totalHeight: number, offsetY: number, bottomRadius = 0) {
+  const sx = width / 400;
+  const sy = totalHeight / 104;
+  const pt = (x: number, y: number) => `${+(x * sx).toFixed(2)},${+(y * sy - offsetY).toFixed(2)}`;
+  const aqua = `M${pt(238, 104)} C${pt(288, 88)} ${pt(318, 36)} ${pt(392, 0)} L${pt(400, 0)} L${pt(400, 104)} Z`;
+  const primary = `M${pt(306, 104)} C${pt(344, 88)} ${pt(370, 52)} ${pt(400, 22)} L${pt(400, 104)} Z`;
+  const r = Math.min(bottomRadius, height / 2, width / 2);
+  const clip =
+    r > 0
+      ? `M0,0 H${width} V${height - r} A${r},${r} 0 0 1 ${width - r},${height} H${r} A${r},${r} 0 0 1 0,${height - r} Z`
+      : '';
+  const br = Math.max(r - 0.5, 0);
+  const border =
+    r > 0
+      ? `M0.5,${height - r} A${br},${br} 0 0 0 ${r},${height - 0.5} H${width - r} A${br},${br} 0 0 0 ${width - 0.5},${height - r}`
+      : '';
+  return { aqua, primary, clip, border };
+}
+
+function HeaderPattern({
+  width,
+  height,
+  totalHeight,
+  offsetY,
+  bottomRadius = 0,
 }: {
-  icon?: LucideIcon;
-  title: string;
-  label: string;
-  on?: boolean;
-  open?: boolean;
-  onPress: () => void;
+  width: number;
+  height: number;
+  totalHeight: number;
+  offsetY: number;
+  bottomRadius?: number;
 }) {
+  if (width <= 0 || height <= 0 || totalHeight <= 0) {
+    return null;
+  }
+  const { aqua, primary, clip, border } = headerBandPaths(width, height, totalHeight, offsetY, bottomRadius);
+  const ribbons = (
+    <>
+      <Path d={aqua} fill={colors.aqua} fillOpacity={0.62} />
+      <Path d={primary} fill={colors.primary} fillOpacity={0.92} />
+    </>
+  );
   return (
-    <Pressable
-      onPress={onPress}
-      accessibilityRole="button"
-      accessibilityLabel={`${label}: ${title}`}
-      accessibilityState={{ selected: on, expanded: open }}
-      hitSlop={6}
-      style={[styles.pill, on && styles.pillOn]}>
-      {Icon ? <Icon size={14} color={colors.white} /> : null}
-      <T tight size={12} weight={600} color={colors.white} numberOfLines={1}>
-        {title}
-      </T>
-    </Pressable>
+    <View style={styles.pattern} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+      <Svg width={width} height={height} viewBox={`0 0 ${width} ${height}`}>
+        {clip ? (
+          <>
+            <Defs>
+              <ClipPath id="home-search-clip">
+                <Path d={clip} />
+              </ClipPath>
+            </Defs>
+            <G clipPath="url(#home-search-clip)">
+              <Path d={`M0,0 H${width} V${height} H0 Z`} fill={colors.tint} />
+              {ribbons}
+            </G>
+            <Path d={border} fill="none" stroke={colors.line} strokeWidth={1} />
+          </>
+        ) : (
+          ribbons
+        )}
+      </Svg>
+    </View>
   );
 }
 
 const styles = themed(() => ({
   page: { flex: 1, backgroundColor: colors.bg },
   fill: { flex: 1, minWidth: 0 },
-  top: { backgroundColor: colors.deep, paddingHorizontal: space.gutter, paddingBottom: 14, gap: 10 },
+  statusBand: { backgroundColor: colors.tint },
+  top: {
+    backgroundColor: colors.tint,
+    paddingHorizontal: space.gutter,
+    paddingTop: 10,
+    paddingBottom: 10,
+    overflow: 'hidden',
+  },
+  pattern: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 },
   sos: {
     backgroundColor: colors.red,
     borderRadius: radius.sm,
@@ -394,7 +419,7 @@ const styles = themed(() => ({
     justifyContent: 'center',
     paddingHorizontal: 12,
   },
-  bell: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center' },
+  bell: { width: 42, height: 42, borderRadius: 21, backgroundColor: colors.surface, alignItems: 'center', justifyContent: 'center' },
   bellDot: {
     position: 'absolute',
     top: 5,
@@ -403,32 +428,23 @@ const styles = themed(() => ({
     height: 10,
     borderRadius: 5,
     borderWidth: 1.5,
-    borderColor: colors.deep,
+    borderColor: colors.surface,
     backgroundColor: colors.accent,
   },
-  wrap: { flexWrap: 'wrap' },
-  pill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    minHeight: 32,
-    flexShrink: 1,
-    paddingHorizontal: 10,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.35)',
-  },
-  pillOn: { backgroundColor: 'rgba(255,255,255,0.22)', borderColor: colors.white },
   search: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
     minHeight: 44,
+    marginHorizontal: space.gutter,
+    marginBottom: 14,
     borderRadius: radius.md,
-    backgroundColor: colors.surface,
+    backgroundColor: colors.bg,
+    borderWidth: 1,
+    borderColor: colors.line,
     paddingHorizontal: 12,
   },
-  content: { gap: space.section, paddingBottom: 16 },
+  content: { gap: space.section, paddingTop: space.section, paddingBottom: 16 },
   grid: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 12, rowGap: 14 },
   cellText: { textAlign: 'center', marginTop: 6 },
   bleed: { marginHorizontal: -space.gutter },

@@ -1,5 +1,19 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { Image, Pressable, Share, View } from 'react-native';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AccessibilityInfo,
+  Animated,
+  Easing,
+  Image,
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  Share,
+  StyleSheet,
+  useWindowDimensions,
+  View,
+} from 'react-native';
 import { PageBar } from '@shared/components/PageBar';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
@@ -301,21 +315,20 @@ export function SearchScreen() {
 
 // ---------------------------------------------------------------- address
 
-export function AddressPickerScreen() {
-  const nav = useNav();
+function AddressPickerOptions({
+  query,
+  onSelect,
+  onAddNew,
+}: {
+  query: string;
+  onSelect: () => void;
+  onAddNew: () => void;
+}) {
   const tx = useTx();
   const { demo, set } = useDemo();
-  const [text, setText] = useState('');
-  const shown = demo.addresses.filter(a => `${a.label} ${a.line} ${a.pincode}`.toLowerCase().includes(text.trim().toLowerCase()));
+  const shown = demo.addresses.filter(a => `${a.label} ${a.line} ${a.pincode}`.toLowerCase().includes(query.trim().toLowerCase()));
   return (
-    <Screen
-      title={tx('Choose address')}
-      top={
-        <View style={styles.strip}>
-          <SearchBox value={text} onChange={setText} placeholder={tx('Search saved addresses')} />
-        </View>
-      }>
-      <SampleMap height={190} pin={[195, 150]} />
+    <>
       <Section>
         <View>
           <Item
@@ -329,7 +342,7 @@ export function AddressPickerScreen() {
             left={<IconBox icon={Plus} />}
             title={tx('Add new address')}
             text={tx('Building, floor and landmark')}
-            onPress={() => nav.navigate('Addresses')}
+            onPress={onAddNew}
           />
         </View>
       </Section>
@@ -346,14 +359,123 @@ export function AddressPickerScreen() {
               right={a.id === demo.addressId ? <Tag text={tx('Selected')} /> : undefined}
               onPress={() => {
                 set(d => ({ ...d, addressId: a.id }));
-                nav.goBack();
+                onSelect();
               }}
             />
           ))}
           {shown.length ? null : <T color={colors.sub}>{tx('No saved address matches.')}</T>}
         </View>
       </Section>
+    </>
+  );
+}
+
+export function AddressPickerScreen() {
+  const nav = useNav();
+  const tx = useTx();
+  const [text, setText] = useState('');
+  return (
+    <Screen
+      title={tx('Choose address')}
+      top={
+        <View style={styles.strip}>
+          <SearchBox value={text} onChange={setText} placeholder={tx('Search saved addresses')} />
+        </View>
+      }>
+      <SampleMap height={190} pin={[195, 150]} />
+      <AddressPickerOptions query={text} onSelect={nav.goBack} onAddNew={() => nav.navigate('Addresses')} />
     </Screen>
+  );
+}
+
+/** Bottom-sheet modal for picking or adding a delivery address from the Home header. */
+export function AddressPickerSheet({ visible, onClose }: { visible: boolean; onClose: () => void }) {
+  const nav = useNav();
+  const tx = useTx();
+  const insets = useSafeAreaInsets();
+  const { height } = useWindowDimensions();
+  const [mounted, setMounted] = useState(visible);
+  const [text, setText] = useState('');
+  const slide = useRef(new Animated.Value(0)).current;
+  const travel = Math.max(Math.round(height * 0.85), 420);
+
+  useEffect(() => {
+    if (!visible) {
+      setMounted(false);
+      slide.setValue(0);
+      return;
+    }
+    setText('');
+    setMounted(true);
+    let cancelled = false;
+    AccessibilityInfo.isReduceMotionEnabled()
+      .then(less => {
+        if (cancelled) {
+          return;
+        }
+        if (less) {
+          slide.setValue(1);
+        } else {
+          slide.setValue(0);
+          Animated.timing(slide, { toValue: 1, duration: 280, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start();
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          slide.setValue(1);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [visible, slide]);
+
+  const dismiss = () => {
+    Animated.timing(slide, { toValue: 0, duration: 220, easing: Easing.in(Easing.cubic), useNativeDriver: true }).start(() => {
+      setMounted(false);
+      onClose();
+    });
+  };
+
+  if (!mounted) {
+    return null;
+  }
+
+  const translateY = slide.interpolate({ inputRange: [0, 1], outputRange: [travel, 0] });
+  return (
+    <Modal visible={mounted} transparent animationType="none" statusBarTranslucent onRequestClose={dismiss}>
+      <KeyboardAvoidingView behavior="padding" enabled={Platform.OS === 'ios'} style={styles.sheetRoot}>
+        <Animated.View style={[styles.backdrop, { opacity: slide }]}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={dismiss} accessibilityRole="button" accessibilityLabel={tx('Close')} />
+        </Animated.View>
+        <Animated.View style={[styles.sheet, { maxHeight: Math.round(height * 0.82), transform: [{ translateY }] }]}>
+          <View style={styles.sheetTop}>
+            <View style={styles.sheetHandle} />
+            <Row style={styles.sheetHeader}>
+              <T size={17} weight={700} style={styles.fill} accessibilityRole="header">
+                {tx('Choose address')}
+              </T>
+              <IconButton icon={X} label={tx('Close')} onPress={dismiss} />
+            </Row>
+            <SearchBox value={text} onChange={setText} placeholder={tx('Search saved addresses')} />
+          </View>
+          <ScrollView
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+            contentContainerStyle={[styles.sheetContent, { paddingBottom: Math.max(insets.bottom, 16) }]}>
+            <AddressPickerOptions
+              query={text}
+              onSelect={dismiss}
+              onAddNew={() => {
+                setMounted(false);
+                onClose();
+                nav.navigate('Addresses');
+              }}
+            />
+          </ScrollView>
+        </Animated.View>
+      </KeyboardAvoidingView>
+    </Modal>
   );
 }
 
@@ -769,4 +891,30 @@ const styles = themed(() => ({
   thumb: { width: 52, height: 52, borderRadius: radius.md },
   record: { width: 58, height: 58, borderRadius: 29, backgroundColor: colors.red, alignItems: 'center', justifyContent: 'center' },
   stop: { width: 20, height: 20, borderRadius: 3, backgroundColor: colors.white },
+  sheetRoot: { flex: 1, justifyContent: 'flex-end' },
+  backdrop: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(0,0,0,0.45)' },
+  sheet: {
+    backgroundColor: colors.bg,
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    overflow: 'hidden',
+  },
+  sheetTop: {
+    backgroundColor: colors.surface,
+    paddingHorizontal: space.gutter,
+    paddingTop: 10,
+    paddingBottom: 12,
+    gap: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.line,
+  },
+  sheetHandle: {
+    alignSelf: 'center',
+    width: 36,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: colors.control,
+  },
+  sheetHeader: { paddingLeft: 2 },
+  sheetContent: { paddingTop: space.section, gap: space.section },
 }));

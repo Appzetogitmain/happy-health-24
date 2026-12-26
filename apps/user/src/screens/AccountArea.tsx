@@ -3,9 +3,11 @@ import { Pressable, View } from 'react-native';
 import { PageBar } from '@shared/components/PageBar';
 import { useIsFocused } from '@react-navigation/native';
 import {
+  ALargeSmall,
   Bell,
   FileText,
   IndianRupee,
+  Languages,
   LogOut,
   MapPin,
   MessageSquare,
@@ -35,13 +37,13 @@ import {
   Tag,
   Toggle,
 } from '@shared/components/ui';
-import { Choices, Empty, IconBox, Item, LinkText, Segments } from '@shared/components/blocks';
+import { Choices, Empty, IconBox, Item, LinkText, Radio, Segments } from '@shared/components/blocks';
 import { SampleMap } from '@shared/components/SampleMap';
 import { notify } from '@shared/components/Toast';
 import { languages, useTx } from '@shared/i18n';
 import { bookingPicture, demoOnly, MyFace, Screen, TabHeader } from '../components/Screen';
 import { useNav } from '../navigation/routes';
-import { billTotal, seniorMode, useDemo, type Demo } from '../store/demo';
+import { billTotal, seniorMode, useDemo, usePeople, type Demo } from '../store/demo';
 import { useSession, type Consent } from '../store/session';
 import { dayLabel, inr, longDate, shortDate } from '../utils/format';
 import { formatPhone } from '../utils/validate';
@@ -193,7 +195,10 @@ export function AccountTab() {
   const tx = useTx();
   const focused = useIsFocused();
   const { session, logout } = useSession();
-  const { demo } = useDemo();
+  const { demo, set } = useDemo();
+  const people = usePeople();
+  const [choosing, setChoosing] = useState(false);
+  const person = people.some(p => p.id === demo.activePerson) ? demo.activePerson : 'Myself';
   const p = session.profile;
   const refunds = demo.bookings.filter(b => b.refund).length;
   const language = languages.find(l => l.code === (session.language ?? 'en'));
@@ -223,6 +228,45 @@ export function AccountTab() {
           </View>
           <Button small kind="outline" title={tx('Edit')} onPress={() => nav.navigate('ProfileSetup', { edit: true })} />
         </Row>
+      </Section>
+      <Section>
+        <View>
+          <Item
+            first
+            left={<IconBox icon={User} />}
+            title={tx('For {{name}}', { name: tx(person) })}
+            text={tx('Choose family member')}
+            onPress={() => setChoosing(!choosing)}
+          />
+          {choosing ? (
+            <View>
+              {people.map(p => (
+                <Radio
+                  key={p.id}
+                  title={tx(p.id)}
+                  text={p.name}
+                  on={p.id === person}
+                  onPress={() => {
+                    set(d => ({ ...d, activePerson: p.id }));
+                    setChoosing(false);
+                  }}
+                />
+              ))}
+            </View>
+          ) : null}
+          <Item
+            left={<IconBox icon={Languages} />}
+            title={tx('Language')}
+            text={language?.name ?? 'English'}
+            onPress={() => nav.navigate('Language', { change: true })}
+          />
+          <Item
+            left={<IconBox icon={ALargeSmall} />}
+            title={tx('Text size')}
+            text={tx('Large text and high contrast')}
+            right={<Toggle label={tx('Large text and high contrast')} on={demo.contrast} onChange={() => set(seniorMode)} />}
+          />
+        </View>
       </Section>
       <Section>
         <View>
@@ -264,8 +308,8 @@ export function AccountTab() {
           />
           <Item
             left={<IconBox icon={Sliders} />}
-            title={tx('Language, text size and theme')}
-            text={language?.name}
+            title={tx('Preferences')}
+            text={tx('Text size and theme')}
             onPress={() => nav.navigate('Preferences')}
           />
         </View>

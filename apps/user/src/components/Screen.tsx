@@ -2,7 +2,7 @@ import React from 'react';
 import { Image, Linking, View, type StyleProp, type ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ArrowLeft, ChevronRight, User, X } from '@shared/icons';
-import { colors, size, space, themed } from '@shared/theme';
+import { colors, space, themed } from '@shared/theme';
 import type { PhotoName, ServiceImageName } from '@shared/images';
 import { PageBar } from '@shared/components/PageBar';
 import { Button, Header, IconButton, Page, Photo, Row, ServiceImage, T, Tag } from '@shared/components/ui';
@@ -226,8 +226,8 @@ const styles = themed(() => ({
   page: { flex: 1, backgroundColor: colors.bg },
   clock: { position: 'absolute', top: 0, left: 0, right: 0, backgroundColor: colors.surface, opacity: 0.92 },
   back: { position: 'absolute', left: 12, borderRadius: 22, elevation: 4 },
-  tabHeader: { backgroundColor: colors.surface, borderBottomWidth: 1, borderBottomColor: colors.line },
-  tabRow: { height: size.header, paddingLeft: space.gutter, paddingRight: 6 },
+  tabHeader: { backgroundColor: colors.bg, borderBottomWidth: 1, borderBottomColor: colors.line },
+  tabRow: { minHeight: 60, paddingLeft: space.gutter, paddingRight: 8, paddingVertical: 6 },
   me: { backgroundColor: colors.tint, alignItems: 'center', justifyContent: 'center' },
   person: { width: 80, alignItems: 'center', gap: 3, paddingHorizontal: 4, paddingVertical: 8 },
   personOn: { backgroundColor: colors.tint },
