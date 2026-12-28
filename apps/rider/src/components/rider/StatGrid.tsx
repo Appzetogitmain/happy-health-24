@@ -1,5 +1,5 @@
 import React from 'react';
-import { Pressable, View } from 'react-native';
+import { Pressable, useWindowDimensions, View } from 'react-native';
 import { CheckCircle2, Clock, IndianRupee, Navigation, type LucideIcon } from '@shared/icons';
 import { colors, radius, space, themed } from '@shared/theme';
 import { useTx } from '@shared/i18n';
@@ -32,6 +32,8 @@ export function StatGrid({
   onPressPending?: () => void;
 }) {
   const tx = useTx();
+  const { width } = useWindowDimensions();
+  const cardWidth = Math.floor((width - space.gutter * 2 - 10) / 2);
   const items: StatItem[] = [
     { label: tx("Today's Earnings"), value: earnings, icon: IndianRupee, fg: colors.good, bg: colors.greenTint, onPress: onPressEarnings },
     { label: tx('Completed Orders'), value: String(completed), icon: CheckCircle2, fg: colors.link, bg: colors.tint, onPress: onPressCompleted },
@@ -59,11 +61,11 @@ export function StatGrid({
           </>
         );
         return item.onPress ? (
-          <Pressable key={item.label} onPress={item.onPress} accessibilityRole="button" style={({ pressed }) => [styles.card, pressed && styles.pressed]}>
+          <Pressable key={item.label} onPress={item.onPress} accessibilityRole="button" style={({ pressed }) => [styles.card, { width: cardWidth }, pressed && styles.pressed]}>
             {inner}
           </Pressable>
         ) : (
-          <View key={item.label} style={styles.card}>
+          <View key={item.label} style={[styles.card, { width: cardWidth }]}>
             {inner}
           </View>
         );

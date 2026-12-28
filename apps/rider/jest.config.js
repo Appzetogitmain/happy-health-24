@@ -14,5 +14,7 @@ module.exports = {
     '^@shared/(.*)$': '<rootDir>/../../shared/$1',
     '^@core/(.*)$': '<rootDir>/../../packages/mobile-core/$1',
     '^lucide-react-native/icons/(.*)$': '<rootDir>/node_modules/lucide-react-native/dist/cjs/icons/$1.js',
+    '^react-native-reanimated$': '<rootDir>/__mocks__/react-native-reanimated.js',
+    '^react-native-reanimated/mock$': '<rootDir>/__mocks__/react-native-reanimated.js',
   },
 };

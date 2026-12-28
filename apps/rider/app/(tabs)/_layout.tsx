@@ -30,10 +30,10 @@ export default function TabsLayout() {
         tabBarInactiveTintColor: colors.sub,
         tabBarStyle: {
           position: 'absolute',
-          left: 14,
-          right: 14,
+          left: 12,
+          right: 12,
           bottom: Math.max(insets.bottom, 12),
-          height: 64,
+          height: 62,
           paddingTop: 6,
           paddingBottom: 8,
           borderRadius: 24,
@@ -53,7 +53,7 @@ export default function TabsLayout() {
             },
           }),
         },
-        tabBarLabelStyle: { fontFamily: font[600], fontSize: 11 },
+        tabBarLabelStyle: { fontFamily: font[600], fontSize: 10.5 },
       }}>
       <Tabs.Screen name="home" options={tab('Home', House)} />
       <Tabs.Screen name="requests" options={tab('Requests', ClipboardList, pendingCount)} />

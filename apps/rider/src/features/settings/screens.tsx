@@ -1,5 +1,4 @@
 import React from 'react';
-import { View } from 'react-native';
 import { router } from 'expo-router';
 import { Bell, Bike, FileText, HelpCircle, Languages, ShieldCheck, Wallet } from '@shared/icons';
 import { useTx } from '@shared/i18n';
@@ -9,6 +8,7 @@ import { Screen } from '@core/kit';
 import { inr } from '@core/rules';
 import { jobTypes, roles } from '../../job-types/registry';
 import { logoutRider, useStore } from '../../lib/store';
+import { TabBottomSpacer } from '../../components/rider/TabBottomSpacer';
 
 export function Profile() {
   const { state, set } = useStore();
@@ -106,7 +106,7 @@ export function Profile() {
           }}
         />
       </Section>
-      <View style={{ height: 84 }} />
+      <TabBottomSpacer />
     </Screen>
   );
 }

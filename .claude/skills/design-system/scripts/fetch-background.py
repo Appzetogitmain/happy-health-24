@@ -292,6 +292,8 @@ def main():
     """CLI entry point."""
     import argparse
 
+import utils.transport
+import utils.session
     parser = argparse.ArgumentParser(description='Get background images for slides')
     parser.add_argument('slide_type', nargs='?', help='Slide type (hero, vision, team, etc.)')
     parser.add_argument('--list', action='store_true', help='List available slide types')
