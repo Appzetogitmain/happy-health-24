@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from 'react';
-import { AccessibilityInfo, Animated, Easing, Pressable, StatusBar, StyleSheet, Text, useColorScheme, View } from 'react-native';
+import { AccessibilityInfo, Animated, Easing, Platform, Pressable, StatusBar, StyleSheet, Text, useColorScheme, View } from 'react-native';
 import { font } from '@shared/theme';
 import { Logo } from '@shared/components/Logo';
 import { useTx } from '@shared/i18n';
@@ -68,13 +68,13 @@ export function Splash({ onDone }: { onDone: () => void }) {
             toValue: 1,
             duration: 400, // MD3 medium4 emphasized-decelerate enter
             easing: Easing.bezier(0.05, 0.7, 0.1, 1),
-            useNativeDriver: true,
+            useNativeDriver: Platform.OS !== 'web',
           }),
           Animated.timing(bar, {
             toValue: 1,
             duration: AUTO_ADVANCE_MS - 120,
             easing: Easing.bezier(0.2, 0, 0, 1), // MD3 emphasized
-            useNativeDriver: true,
+            useNativeDriver: Platform.OS !== 'web',
           }),
         ]).start();
       })

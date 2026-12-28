@@ -5,6 +5,7 @@ import {
   FlatList,
   Image,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   TextInput,
@@ -112,6 +113,8 @@ import {
 import { categories, RELEASE_1_CATEGORIES, type CategoryId } from '../../categories/registry';
 import { chooseCategory, listingHidden, openDisputesCount, useStore } from '../../lib/store';
 import { hh24Brand, md3, md3Elevation, md3Shape, md3Space, md3Type } from '../../theme/md3';
+import { PracticeInsightsPreview } from '../insights/Charts';
+import { buildInsightsSnapshot } from '../insights/data';
 
 const REJECT_REASONS = ['Out of stock', 'Too busy right now', 'Closed today', 'Cannot serve location'];
 
@@ -190,69 +193,72 @@ const BookingCard = memo(function BookingCard({
   const avatarTone = avatarToneFor(id);
 
   return (
-    <Pressable
-      onPress={handleOpen}
-      accessibilityRole="button"
-      style={({ pressed }) => [styles.apptCard, pressed && styles.cardPressed]}>
-      <Row style={styles.topAlign} gap={12}>
-        <View style={[styles.apptAvatar, { backgroundColor: avatarTone.bg }]}>
-          <T size={13.5} weight={700} color={avatarTone.fg}>
-            {initialsOf(title)}
-          </T>
-        </View>
-        <View style={styles.fill}>
-          <Row gap={8}>
-            <T size={15} weight={600} color={md3.onSurface} style={styles.fill} numberOfLines={2}>
-              {title}
+    <View style={styles.apptCard}>
+      {/* Keep action buttons outside this Pressable so web doesn't nest <button> inside <button>. */}
+      <Pressable
+        onPress={handleOpen}
+        accessibilityRole="button"
+        style={({ pressed }) => [styles.apptBody, pressed && styles.cardPressed]}>
+        <Row style={styles.topAlign} gap={12}>
+          <View style={[styles.apptAvatar, { backgroundColor: avatarTone.bg }]}>
+            <T size={13.5} weight={700} color={avatarTone.fg}>
+              {initialsOf(title)}
             </T>
-            <Tag text={tx(statusMeta.label)} tone={statusMeta.tone} />
-          </Row>
-          <T size={13} color={md3.onSurfaceVariant} numberOfLines={2} style={styles.apptDetail}>
-            {detail}
-          </T>
-          <Row gap={8} style={styles.metaLine}>
-            <Row gap={4} style={styles.shrink}>
-              <Clock size={12.5} color={md3.primary} strokeWidth={2} />
-              <T size={12.5} weight={500} color={md3.onSurface} numberOfLines={1}>
-                {when}
+          </View>
+          <View style={styles.fill}>
+            <Row gap={8}>
+              <T size={15} weight={600} color={md3.onSurface} style={styles.fill} numberOfLines={2}>
+                {title}
+              </T>
+              <Tag text={tx(statusMeta.label)} tone={statusMeta.tone} />
+            </Row>
+            <T size={13} color={md3.onSurfaceVariant} numberOfLines={2} style={styles.apptDetail}>
+              {detail}
+            </T>
+            <Row gap={8} style={styles.metaLine}>
+              <Row gap={4} style={styles.shrink}>
+                <Clock size={12.5} color={md3.primary} strokeWidth={2} />
+                <T size={12.5} weight={500} color={md3.onSurface} numberOfLines={1}>
+                  {when}
+                </T>
+              </Row>
+              {amount > 0 ? (
+                <T size={13.5} weight={700} color={md3.primary} style={[styles.amountRight, styles.tabular]}>
+                  {inr(amount)}
+                </T>
+              ) : status === 'declined' ? null : (
+                <T size={12.5} weight={600} color={md3.primary} style={styles.amountRight}>
+                  {tx('Quote')}
+                </T>
+              )}
+            </Row>
+            {beneficiary || paymentMode || distanceKm ? (
+              <Row gap={6} style={styles.badgeStrip}>
+                {beneficiary ? <Tag tone="plain" text={tx(beneficiary)} /> : null}
+                {paymentMode ? <Tag tone={paymentMode === 'Online' ? 'ok' : 'warn'} text={paymentMode === 'Online' ? tx('Online') : tx('COD')} /> : null}
+                {distanceKm ? <Tag tone="plain" text={`${distanceKm} km`} /> : null}
+              </Row>
+            ) : null}
+          </View>
+        </Row>
+
+        {disputed ? <Note tone="bad" text={tx('Payment on hold: customer dispute')} /> : null}
+        {rejectReason ? <Note tone="bad" text={tx('Reason: {{reason}}', { reason: tx(rejectReason) })} /> : null}
+
+        {status === 'active' && nextStepTitle ? (
+          <View style={styles.stepMeter}>
+            <Row>
+              <T size={12.5} weight={600} color={md3.primary} style={styles.fill} numberOfLines={1}>
+                {tx('Next: {{step}}', { step: tx(nextStepTitle) })}
+              </T>
+              <T size={12} weight={600} color={md3.onSurfaceVariant} style={styles.tabular}>
+                {`${step + 1}/${totalSteps}`}
               </T>
             </Row>
-            {amount > 0 ? (
-              <T size={13.5} weight={700} color={md3.primary} style={[styles.amountRight, styles.tabular]}>
-                {inr(amount)}
-              </T>
-            ) : status === 'declined' ? null : (
-              <T size={12.5} weight={600} color={md3.primary} style={styles.amountRight}>
-                {tx('Quote')}
-              </T>
-            )}
-          </Row>
-          {beneficiary || paymentMode || distanceKm ? (
-            <Row gap={6} style={styles.badgeStrip}>
-              {beneficiary ? <Tag tone="plain" text={tx(beneficiary)} /> : null}
-              {paymentMode ? <Tag tone={paymentMode === 'Online' ? 'ok' : 'warn'} text={paymentMode === 'Online' ? tx('Online') : tx('COD')} /> : null}
-              {distanceKm ? <Tag tone="plain" text={`${distanceKm} km`} /> : null}
-            </Row>
-          ) : null}
-        </View>
-      </Row>
-
-      {disputed ? <Note tone="bad" text={tx('Payment on hold: customer dispute')} /> : null}
-      {rejectReason ? <Note tone="bad" text={tx('Reason: {{reason}}', { reason: tx(rejectReason) })} /> : null}
-
-      {status === 'active' && nextStepTitle ? (
-        <View style={styles.stepMeter}>
-          <Row>
-            <T size={12.5} weight={600} color={md3.primary} style={styles.fill} numberOfLines={1}>
-              {tx('Next: {{step}}', { step: tx(nextStepTitle) })}
-            </T>
-            <T size={12} weight={600} color={md3.onSurfaceVariant} style={styles.tabular}>
-              {`${step + 1}/${totalSteps}`}
-            </T>
-          </Row>
-          <Bar percent={Math.max(10, progress)} color={hh24Brand.aqua} />
-        </View>
-      ) : null}
+            <Bar percent={Math.max(10, progress)} color={hh24Brand.aqua} />
+          </View>
+        ) : null}
+      </Pressable>
 
       {status === 'new' && onAccept && onDecline ? (
         <Row gap={8} style={styles.apptActions}>
@@ -262,7 +268,7 @@ const BookingCard = memo(function BookingCard({
       ) : status === 'active' ? (
         <Button small kind="soft" title={tx('Continue step')} onPress={handleOpen} />
       ) : null}
-    </Pressable>
+    </View>
   );
 });
 
@@ -277,7 +283,7 @@ const UrgentBeacon = memo(function UrgentBeacon() {
         toValue: 1,
         duration: 1400,
         easing: Easing.out(Easing.ease),
-        useNativeDriver: true,
+        useNativeDriver: Platform.OS !== 'web',
       }),
     );
     loop.start();
@@ -452,6 +458,8 @@ export function Today() {
   };
 
   const hasAlerts = hidden || comp.soon > 0 || openDisputes > 0;
+  const isOwner = (state.role ?? 'owner') === 'owner';
+  const insightsSnapshot = useMemo(() => buildInsightsSnapshot(state, 'week'), [state]);
   const partnerName = state.business?.owner || state.business?.name || tx('Partner');
   const clinicName =
     state.business?.owner && state.business?.name && state.business.name !== state.business.owner
@@ -1047,7 +1055,7 @@ export function Today() {
             </View>
           </View>
 
-          {/* Practice Insights preview card (matches "Health Insights" in reference) */}
+          {/* Practice Insights live preview card */}
           <View style={styles.padH}>
             <Row style={styles.insightsHead}>
               <T size={16.5} weight={700} color={md3.onSurface} style={styles.fill} accessibilityRole="header">
@@ -1060,20 +1068,11 @@ export function Today() {
                 <ChevronRight size={15} color={md3.primary} strokeWidth={2.2} />
               </Pressable>
             </Row>
-            <Pressable
+            <PracticeInsightsPreview
+              snapshot={insightsSnapshot}
+              isOwner={isOwner}
               onPress={() => router.push('/insights')}
-              accessibilityRole="button"
-              style={({ pressed }) => [styles.insightsCard, pressed && styles.cardPressed]}>
-              <View style={styles.fill}>
-                <T size={15} weight={700} color={md3.onSurface}>
-                  {tx('Track orders and earnings')}
-                </T>
-                <T size={13} color={md3.onSurfaceVariant}>
-                  {tx('View weekly trends & repeat visits')}
-                </T>
-              </View>
-              <ServiceImage name="monitor" box={58} wide />
-            </Pressable>
+            />
           </View>
 
           {/* Quiet holiday mode strip */}
@@ -1530,7 +1529,7 @@ const AnimatedBookingsIcon = memo(function AnimatedBookingsIcon({
         toValue: 0,
         duration: 220,
         easing: Easing.in(Easing.ease),
-        useNativeDriver: true,
+        useNativeDriver: Platform.OS !== 'web',
       }).start(({ finished }) => {
         if (!finished || !mounted) return;
         setIdx(prev => (prev + 1) % count);
@@ -1538,7 +1537,7 @@ const AnimatedBookingsIcon = memo(function AnimatedBookingsIcon({
           toValue: 1,
           friction: 6,
           tension: 95,
-          useNativeDriver: true,
+          useNativeDriver: Platform.OS !== 'web',
         }).start();
       });
     }, 2600);
@@ -3148,6 +3147,7 @@ const styles = themed(() => ({
     borderColor: md3.outlineVariant,
     ...md3Elevation.level1,
   },
+  apptBody: { gap: md3Space.sm },
   apptAvatar: {
     width: 44,
     height: 44,
@@ -3193,18 +3193,6 @@ const styles = themed(() => ({
     overflow: 'hidden',
   },
   insightsHead: { marginBottom: md3Space.xs + 2 },
-  insightsCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: md3Space.sm,
-    padding: md3Space.md,
-    borderRadius: md3Shape.largeIncreased,
-    borderCurve: 'continuous',
-    backgroundColor: md3.surfaceContainerLowest,
-    borderWidth: 1,
-    borderColor: md3.outlineVariant,
-    ...md3Elevation.level1,
-  },
   holidayStrip: {
     gap: md3Space.xs,
     paddingHorizontal: md3Space.md,
