@@ -16,8 +16,6 @@ apps/*/android/
 apps/*/ios/
 
 # Secrets: back these up, never commit them
-.env
-.env.local
 .env.*.local
 *.keystore
 !debug.keystore
