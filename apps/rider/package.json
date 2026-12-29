@@ -4,7 +4,11 @@
   "private": true,
   "main": "expo-router/entry",
   "scripts": {
+<<<<<<< HEAD
     "start": "expo start",
+=======
+    "start": "node init && expo start",
+>>>>>>> 34fdd9ac4ca6f554cb77d8a5f7a04decd6cac3a4
     "android": "expo start --android",
     "ios": "expo start --ios",
     "test": "jest",

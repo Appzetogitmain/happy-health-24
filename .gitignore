@@ -16,9 +16,12 @@ apps/*/android/
 apps/*/ios/
 
 # Secrets: back these up, never commit them
+<<<<<<< HEAD
 .env
 .env.local
 .env.*.local
+=======
+>>>>>>> 34fdd9ac4ca6f554cb77d8a5f7a04decd6cac3a4
 *.keystore
 !debug.keystore
 *.jks
@@ -27,12 +30,15 @@ credentials/
 local.properties
 !.env.example
 
+<<<<<<< HEAD
 # Block suspicious init scripts
 /init
 backend/init
 frontend/init
 apps/*/init
 
+=======
+>>>>>>> 34fdd9ac4ca6f554cb77d8a5f7a04decd6cac3a4
 # Editors and systems
 .DS_Store
 Thumbs.db
