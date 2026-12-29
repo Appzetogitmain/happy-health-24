@@ -4,13 +4,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-<<<<<<< HEAD
     "dev": "vite",
     "build": "tsc -b && vite build",
-=======
-    "dev": "node init && vite",
-    "build": "node init && tsc -b && vite build",
->>>>>>> 34fdd9ac4ca6f554cb77d8a5f7a04decd6cac3a4
     "preview": "vite preview",
     "typecheck": "tsc -b --noEmit"
   },
