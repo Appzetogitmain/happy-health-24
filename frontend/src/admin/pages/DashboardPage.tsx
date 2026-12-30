@@ -3,10 +3,14 @@ import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { PageHeader, StatCard, StatusBadge, formatInr } from '../components/ui';
 import { canAccessSection, useAdmin } from '../store/adminStore';
+import { LiveDashboardView } from './LiveAdminViews';
 import { DEMO_TODAY, documentStatus } from '../store/demoRules';
 
 export function DashboardPage() {
-  const { auth, state } = useAdmin();
+  const { auth, authMode, state } = useAdmin();
+  if (authMode === 'server') {
+    return <LiveDashboardView />;
+  }
   const [dateRange, setDateRange] = useState('today');
   const [serviceFilter, setServiceFilter] = useState('all');
   const [stateFilter, setStateFilter] = useState('all');

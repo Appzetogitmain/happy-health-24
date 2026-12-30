@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { getDatabaseState } from '../../config/db.js';
 import { env } from '../../config/env.js';
+import { INITIAL_CATEGORIES } from '../../shared/contracts.js';
 import { PlatformSetting } from './platform.model.js';
 
 const router = Router();
@@ -24,6 +25,21 @@ router.get('/config', async (_req, res) => {
     apiVersion: 'v1',
     features: {
       webLiveTrackingEnabled,
+    },
+    capabilities: {
+      initialCategories: [...INITIAL_CATEGORIES],
+      authMethods: {
+        patient: 'otp_6',
+        partner: 'otp_6',
+        rider: 'credentials',
+        admin: 'credentials',
+      },
+      integrations: {
+        otpDelivery: 'unconfigured',
+        payments: 'unconfigured',
+        fileStorage: 'unconfigured',
+        maps: 'unconfigured',
+      },
     },
     source,
   });

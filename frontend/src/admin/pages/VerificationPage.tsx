@@ -3,6 +3,7 @@ import { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { DataTable, FilterBar, PageHeader, SplitDrawer, StatusBadge, type Column } from '../components/ui';
 import { useAdmin } from '../store/adminStore';
+import { LiveVerificationView } from './LiveAdminViews';
 import { DEMO_TODAY, documentStatus, documentsReady } from '../store/demoRules';
 import type { ComplianceDoc, DocStatus, VerificationCheck } from '../types';
 
@@ -26,7 +27,10 @@ const DOC_TONE: Record<DocStatus, 'good' | 'info' | 'warn' | 'bad'> = {
 };
 
 export function VerificationPage() {
-  const { state, updateState, logAction } = useAdmin();
+  const { authMode, state, updateState, logAction } = useAdmin();
+  if (authMode === 'server') {
+    return <LiveVerificationView />;
+  }
   const [params] = useSearchParams();
   const [tab, setTab] = useState<'pending' | 'expiring' | 'expired' | 'all'>('pending');
   const [search, setSearch] = useState('');

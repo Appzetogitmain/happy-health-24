@@ -31,8 +31,20 @@ function RoleGuard({ section, element }: { section: AdminSection; element: React
 }
 
 function ProtectedAdminShell() {
-  const { auth, state } = useAdmin();
-  if (!auth.authenticated || !state.staff.some(s => s.active && s.email === auth.actorEmail && s.role === auth.role)) {
+  const { auth, authMode, authReady, state } = useAdmin();
+  if (!authReady) {
+    return (
+      <div className="min-h-screen bg-hh-bg flex items-center justify-center text-sm text-hh-sub">
+        Checking session...
+      </div>
+    );
+  }
+  const allowed =
+    authMode === 'server'
+      ? auth.authenticated
+      : auth.authenticated &&
+        state.staff.some(s => s.active && s.email === auth.actorEmail && s.role === auth.role);
+  if (!allowed) {
     return <Navigate to="/admin/login" replace />;
   }
   return <AdminLayout />;

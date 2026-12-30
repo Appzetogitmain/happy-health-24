@@ -6,6 +6,7 @@ import { colors, font, radius, themed } from '@shared/theme';
 import { useTx } from '@shared/i18n';
 import { Logo } from '@shared/components/Logo';
 import { Button, Note, Row, T } from '@shared/components/ui';
+import { isUserApiConfigured, requestPatientOtp, UserApiError } from '../lib/api';
 import { useSession } from '../store/session';
 import { cleanPhone, formatPhone, isPhone } from '../utils/validate';
 import type { ScreenProps } from '../navigation/routes';
@@ -17,14 +18,31 @@ export function LoginScreen({ navigation }: ScreenProps<'Login'>) {
   const { session, update } = useSession();
   const [phone, setPhone] = useState(session.phone ?? '');
   const [tried, setTried] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [apiError, setApiError] = useState('');
   const bad = tried && !isPhone(phone);
 
-  const submit = () => {
+  const submit = async () => {
     setTried(true);
-    if (isPhone(phone)) {
-      update({ phone });
-      navigation.navigate('Otp', { phone });
+    setApiError('');
+    if (!isPhone(phone)) {
+      return;
     }
+    if (isUserApiConfigured()) {
+      setSubmitting(true);
+      try {
+        const { challengeId } = await requestPatientOtp(phone);
+        update({ phone });
+        navigation.navigate('Otp', { phone, challengeId });
+      } catch (err) {
+        setApiError(err instanceof UserApiError ? err.message : tx('Unable to send code. Check your connection.'));
+      } finally {
+        setSubmitting(false);
+      }
+      return;
+    }
+    update({ phone });
+    navigation.navigate('Otp', { phone });
   };
 
   return (
@@ -72,7 +90,12 @@ export function LoginScreen({ navigation }: ScreenProps<'Login'>) {
             {t('login.invalid')}
           </T>
         ) : null}
-        <Button title={t('login.getCode')} onPress={submit} style={styles.button} />
+        {apiError ? (
+          <T size={12} color={colors.bad} accessibilityLiveRegion="polite">
+            {apiError}
+          </T>
+        ) : null}
+        <Button title={t('login.getCode')} onPress={submit} disabled={submitting} style={styles.button} />
         <Row style={styles.or}>
           <View style={styles.rule} />
           <T size={12.5} color={colors.sub}>

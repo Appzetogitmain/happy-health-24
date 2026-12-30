@@ -84,6 +84,9 @@ export type State = {
   textScale?: number;
   phone?: string;
   verified: boolean;
+  authToken?: string;
+  accountId?: string;
+  organizationId?: string;
   appPin?: string;
   biometricOn?: boolean;
   role?: AccountRole;

@@ -2,8 +2,13 @@ import http from 'node:http';
 import { createApp } from '../app.js';
 import { connectDatabase, disconnectDatabase } from '../config/db.js';
 import { env } from '../config/env.js';
+import { enableTestOtpSink } from '../modules/identity/otp.js';
 
 async function bootstrap() {
+  if (!env.isProduction && (env.ALLOW_TEST_AUTH_SINK || env.NODE_ENV === 'development')) {
+    enableTestOtpSink();
+    console.warn('[auth] Non-production OTP sink enabled (development default code: 123456)');
+  }
   const app = createApp();
   const server = http.createServer(app);
 

@@ -17,6 +17,12 @@ import Settings from 'lucide-react-native/icons/settings';
 import { useTx } from '@shared/i18n';
 import { T } from '@shared/components/ui';
 import { PartnerLogo } from '../../components/PartnerLogo';
+import {
+  isMobileApiConfigured,
+  MobileApiError,
+  requestOtpChallenge,
+  verifyOtpSession,
+} from '@core/api';
 import { cleanPhone, isPhone } from '@core/rules';
 import { formatPhoneDisplay } from '../../components/PartnerUI';
 import { ArrowRight, Building2, Eye, EyeOff, Lock, MapPin, Phone, ShieldCheck, User } from '../../components/icons';
@@ -128,6 +134,7 @@ export function UserAuthScreen() {
   const [demo, setDemo] = useState(true);
   const [sheet, setSheet] = useState(false);
   const [step, setStep] = useState<Step>('form');
+  const [challengeId, setChallengeId] = useState<string | undefined>(undefined);
   const [returned, setReturned] = useState(false);
 
   const [mode, setMode] = useState<Mode>('signin');
@@ -186,7 +193,24 @@ export function UserAuthScreen() {
     setTried(false);
   };
 
-  const submit = () => {
+  const submit = async () => {
+    if (isMobileApiConfigured()) {
+      setTried(true);
+      if (bad.phone) {
+        shake();
+        return;
+      }
+      try {
+        const res = await requestOtpChallenge('partner', phone);
+        setChallengeId(res.challengeId);
+        setNotice('');
+        Keyboard.dismiss();
+        setStep('otp');
+      } catch (err) {
+        setNotice(err instanceof MobileApiError ? err.message : 'Unable to send code. Check your connection.');
+      }
+      return;
+    }
     if (!LOGIN_CHECKS) {
       Keyboard.dismiss();
       setStep('otp');
@@ -214,7 +238,17 @@ export function UserAuthScreen() {
     setStep('otp');
   };
 
-  const openDashboard = () => {
+  const openDashboard = async (code: string) => {
+    let authToken: string | undefined;
+    let accountId: string | undefined;
+    if (isMobileApiConfigured()) {
+      if (!challengeId) {
+        throw new Error('Verification session expired. Request a new code.');
+      }
+      const res = await verifyOtpSession(challengeId, code);
+      authToken = res.session.token;
+      accountId = res.account.id;
+    }
     Keyboard.dismiss();
     const sample = SAMPLE_PARTNER.business;
     const business = {
@@ -224,6 +258,7 @@ export function UserAuthScreen() {
       address: form.address || sample.address,
       pincode: form.pincode || sample.pincode,
     };
+    const isServer = isMobileApiConfigured();
     set(now =>
       registering
         ? {
@@ -235,17 +270,20 @@ export function UserAuthScreen() {
             textScale: now.textScale,
             phone: phone || SAMPLE_PARTNER.phone,
             verified: true,
-            approved: true,
+            authToken,
+            accountId,
+            // Server mode NEVER auto-approves on registration (fixes A10).
+            approved: !isServer,
             business: { ...business, photo: '', photos: [], mapPin: [195, 150] },
           }
         : {
             verified: true,
-            // The code went to the owner's number, so this is the owner.
+            authToken,
+            accountId,
             role: 'owner',
-            // Only empty here while the checks are off.
             phone: now.phone ?? (phone || SAMPLE_PARTNER.phone),
             business: now.business ?? sample,
-            approved: true,
+            approved: isServer ? now.approved : true,
           },
     );
     router.replace('/');
@@ -305,7 +343,23 @@ export function UserAuthScreen() {
             entering={reduced || (step === 'form' && !returned) ? undefined : (step === 'form' ? SlideInLeft : SlideInRight).duration(280)}
             style={[styles.limit, { gap }]}>
             {step === 'otp' ? (
-              <OtpStep phone={phone} demo={demo} still={reduced} onBack={backToForm} onVerified={openDashboard} />
+              <OtpStep
+                phone={phone}
+                demo={!isMobileApiConfigured() && demo}
+                still={reduced}
+                challengeId={isMobileApiConfigured() ? challengeId : undefined}
+                onBack={backToForm}
+                onResend={
+                  isMobileApiConfigured()
+                    ? async () => {
+                        const res = await requestOtpChallenge('partner', phone);
+                        setChallengeId(res.challengeId);
+                        return res.challengeId;
+                      }
+                    : undefined
+                }
+                onVerified={openDashboard}
+              />
             ) : (
               <>
                 {typing ? null : (

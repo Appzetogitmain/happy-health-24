@@ -4,6 +4,7 @@ import { PageBar } from '@shared/components/PageBar';
 import { useTranslation } from 'react-i18next';
 import { colors, themed } from '@shared/theme';
 import { Button, CodeInput, Header, Note, Page, Row, T } from '@shared/components/ui';
+import { isUserApiConfigured, requestPatientOtp, UserApiError, verifyPatientOtp } from '../lib/api';
 import { useSession } from '../store/session';
 import { formatPhone } from '../utils/validate';
 import { nextRoute, type ScreenProps } from '../navigation/routes';
@@ -15,8 +16,11 @@ export function OtpScreen({ navigation, route }: ScreenProps<'Otp'>) {
   const { t } = useTranslation();
   const { session, update } = useSession();
   const [code, setCode] = useState('');
+  const [challengeId, setChallengeId] = useState(route.params.challengeId);
   const [left, setLeft] = useState(WAIT);
   const [resent, setResent] = useState(false);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     if (left === 0) {
@@ -26,9 +30,30 @@ export function OtpScreen({ navigation, route }: ScreenProps<'Otp'>) {
     return () => clearTimeout(timer);
   }, [left]);
 
-  // Demo: any 6 digits pass. The server checks the real code once the backend is connected.
-  const verify = () => {
+  const verify = async (submitted = code) => {
     Keyboard.dismiss();
+    setError('');
+    if (isUserApiConfigured()) {
+      if (!challengeId) {
+        setError('Verification session expired. Request a new code.');
+        return;
+      }
+      setBusy(true);
+      try {
+        const res = await verifyPatientOtp(challengeId, submitted);
+        update({ verified: true, authToken: res.session.token, accountId: res.account.id });
+        navigation.reset({
+          index: 0,
+          routes: [{ name: nextRoute({ ...session, verified: true, authToken: res.session.token, accountId: res.account.id }) }],
+        });
+      } catch (err) {
+        setError(err instanceof UserApiError ? err.message : 'Unable to verify code. Try again.');
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
+    // Demo fallback ONLY when EXPO_PUBLIC_API_URL is unset.
     update({ verified: true });
     navigation.reset({ index: 0, routes: [{ name: nextRoute({ ...session, verified: true }) }] });
   };
@@ -36,8 +61,9 @@ export function OtpScreen({ navigation, route }: ScreenProps<'Otp'>) {
   // Checks by itself once the last digit is in, typed or filled from the SMS.
   const enter = (text: string) => {
     setCode(text);
+    setError('');
     if (text.length === LENGTH && text !== code) {
-      verify();
+      void verify(text);
     }
   };
 
@@ -61,6 +87,11 @@ export function OtpScreen({ navigation, route }: ScreenProps<'Otp'>) {
         </Pressable>
       </Row>
       <CodeInput value={code} onChange={enter} length={LENGTH} label={t('otp.label')} autoFocus />
+      {error ? (
+        <T size={12.5} color={colors.bad} accessibilityLiveRegion="polite">
+          {error}
+        </T>
+      ) : null}
       {left > 0 ? (
         <T color={colors.sub}>
           {resent ? `${t('otp.resent')}. ` : ''}
@@ -70,7 +101,17 @@ export function OtpScreen({ navigation, route }: ScreenProps<'Otp'>) {
         <Pressable
           accessibilityRole="button"
           hitSlop={12}
-          onPress={() => {
+          onPress={async () => {
+            setError('');
+            if (isUserApiConfigured()) {
+              try {
+                const res = await requestPatientOtp(route.params.phone);
+                setChallengeId(res.challengeId);
+              } catch (err) {
+                setError(err instanceof UserApiError ? err.message : 'Could not resend code.');
+                return;
+              }
+            }
             setResent(true);
             setLeft(WAIT);
             setCode('');
@@ -80,9 +121,9 @@ export function OtpScreen({ navigation, route }: ScreenProps<'Otp'>) {
           </T>
         </Pressable>
       )}
-      <Button title={t('otp.verify')} onPress={verify} disabled={code.length !== LENGTH} />
+      <Button title={t('otp.verify')} onPress={() => void verify()} disabled={code.length !== LENGTH || busy} />
       <Note text={t('otp.safety')} />
-      <Note tone="warn" text={t('otp.demo')} />
+      {!isUserApiConfigured() ? <Note tone="warn" text={t('otp.demo')} /> : null}
     </Page>
   );
 }

@@ -33,8 +33,29 @@ test('production requires explicit database and CORS configuration', () => {
     NODE_ENV: 'production',
     MONGODB_URI: 'mongodb://127.0.0.1:27017/happyhealth24',
     CORS_ORIGIN: 'https://example.com',
+    OTP_HASH_SECRET: 'a'.repeat(32),
   });
   assert.equal(configured.status, 0, configured.stderr);
+
+  const missingOtpSecret = loadEnv({
+    ...baseEnv,
+    NODE_ENV: 'production',
+    MONGODB_URI: 'mongodb://127.0.0.1:27017/happyhealth24',
+    CORS_ORIGIN: 'https://example.com',
+  });
+  assert.notEqual(missingOtpSecret.status, 0);
+  assert.match(missingOtpSecret.stderr, /OTP_HASH_SECRET/);
+
+  const testSinkInProd = loadEnv({
+    ...baseEnv,
+    NODE_ENV: 'production',
+    MONGODB_URI: 'mongodb://127.0.0.1:27017/happyhealth24',
+    CORS_ORIGIN: 'https://example.com',
+    OTP_HASH_SECRET: 'a'.repeat(32),
+    ALLOW_TEST_AUTH_SINK: 'true',
+  });
+  assert.notEqual(testSinkInProd.status, 0);
+  assert.match(testSinkInProd.stderr, /ALLOW_TEST_AUTH_SINK/);
 });
 
 test('development keeps local defaults', () => {

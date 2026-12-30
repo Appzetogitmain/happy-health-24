@@ -8,7 +8,9 @@
     "build": "tsc -p tsconfig.json",
     "start": "node dist/entry/http.js",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "test": "npm run build && node --test test/env.test.mjs"
+    "migrate": "node dist/db/migrations.js",
+    "bootstrap:admin": "node dist/db/bootstrapAdmin.js",
+    "test": "npm run build && node --test test/*.test.mjs"
   },
   "engines": {
     "node": ">=22.11.0"
