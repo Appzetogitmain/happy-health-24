@@ -5,7 +5,8 @@ import helmet from 'helmet';
 import morgan from 'morgan';
 import { env } from './config/env.js';
 import { errorHandler, notFoundHandler } from './middleware/errorHandler.js';
-import apiRouter from './routes/index.js';
+import platformRoutes from './modules/platform/platform.routes.js';
+import healthRoutes from './modules/system/health.routes.js';
 
 export function createApp() {
   const app = express();
@@ -34,7 +35,8 @@ export function createApp() {
     });
   });
 
-  app.use('/api/v1', apiRouter);
+  app.use('/api/v1/health', healthRoutes);
+  app.use('/api/v1/platform', platformRoutes);
 
   app.use(notFoundHandler);
   app.use(errorHandler);

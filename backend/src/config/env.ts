@@ -26,6 +26,11 @@ if (!parsed.success) {
 
 const data = parsed.data;
 
+if (data.NODE_ENV === 'production' && (!process.env.MONGODB_URI || !process.env.CORS_ORIGIN?.trim())) {
+  console.error('Production requires explicit MONGODB_URI and CORS_ORIGIN');
+  process.exit(1);
+}
+
 export const env = {
   ...data,
   corsOrigins: data.CORS_ORIGIN.split(',')

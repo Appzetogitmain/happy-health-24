@@ -1,27 +1,11 @@
 import http from 'node:http';
-import { Server } from 'socket.io';
-import { createApp } from './app.js';
-import { connectDatabase, disconnectDatabase } from './config/db.js';
-import { env } from './config/env.js';
+import { createApp } from '../app.js';
+import { connectDatabase, disconnectDatabase } from '../config/db.js';
+import { env } from '../config/env.js';
 
 async function bootstrap() {
   const app = createApp();
   const server = http.createServer(app);
-
-  const io = new Server(server, {
-    cors: {
-      origin: env.corsOrigins,
-      credentials: true,
-    },
-  });
-
-  io.on('connection', socket => {
-    console.log(`[socket] Client connected: ${socket.id}`);
-
-    socket.on('disconnect', reason => {
-      console.log(`[socket] Client disconnected: ${socket.id} (${reason})`);
-    });
-  });
 
   try {
     await connectDatabase();
@@ -47,7 +31,6 @@ async function bootstrap() {
     shuttingDown = true;
     console.log(`[api] Received ${signal}, shutting down...`);
 
-    io.close();
     server.close(async () => {
       await disconnectDatabase();
       process.exit(0);

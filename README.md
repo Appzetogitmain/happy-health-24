@@ -10,7 +10,7 @@ Healthcare marketplace for Globalize Healthcare Pvt. Ltd., Vadodara. Patients bo
 | `packages/mobile-core/` | Login, code check, documents and saved state for Partner and Rider | In use |
 | `shared/` | Theme, components, images and translations used by every app | In use |
 | `frontend/` | Web portals and admin panel | Shell only |
-| `backend/` | Express and MongoDB API | Shell only |
+| `backend/` | Express and MongoDB API | Modular shell; see `backend/README.md` |
 | `docs/` | Project context, screen map, client questions, folder plan, brand files | |
 
 Start with `docs/PROJECT-CONTEXT.md`. The SOW PDFs are kept outside this repository.

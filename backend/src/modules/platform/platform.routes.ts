@@ -1,7 +1,7 @@
 import { Router } from 'express';
-import { getDatabaseState } from '../config/db.js';
-import { env } from '../config/env.js';
-import { PlatformSetting } from '../models/PlatformSetting.js';
+import { getDatabaseState } from '../../config/db.js';
+import { env } from '../../config/env.js';
+import { PlatformSetting } from './platform.model.js';
 
 const router = Router();
 
