@@ -16,7 +16,7 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import Settings from 'lucide-react-native/icons/settings';
 import { useTx } from '@shared/i18n';
 import { T } from '@shared/components/ui';
-import { Logo } from '@shared/components/Logo';
+import { PartnerLogo } from '../../components/PartnerLogo';
 import { cleanPhone, isPhone } from '@core/rules';
 import { formatPhoneDisplay } from '../../components/PartnerUI';
 import { ArrowRight, Building2, Eye, EyeOff, Lock, MapPin, Phone, ShieldCheck, User } from '../../components/icons';
@@ -40,7 +40,7 @@ function PulsingLogo({ still, size }: { still: boolean; size: number }) {
   const style = useAnimatedStyle(() => ({ transform: [{ scale: 1 + 0.07 * loop.value }] }));
   return (
     <Animated.View style={style}>
-      <Logo size={size} />
+      <PartnerLogo size={size} />
     </Animated.View>
   );
 }

@@ -6,7 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors, isDark, themed } from '@shared/theme';
 import { useTx } from '@shared/i18n';
 import type { ServiceImageName } from '@shared/images';
-import { Logo } from '@shared/components/Logo';
+import { PartnerLogo } from './PartnerLogo';
 import { PageBar } from '@shared/components/PageBar';
 import {
   BottomBar,
@@ -136,7 +136,7 @@ export const PartnerNavRail = memo(function PartnerNavRail() {
 
   return (
     <View style={styles.rail}>
-      <Logo size={32} />
+      <PartnerLogo size={32} />
       <Pressable
         onPress={() => router.push('/choose-services')}
         accessibilityRole="button"
@@ -262,7 +262,7 @@ export const PartnerSidebar = memo(function PartnerSidebar() {
   return (
     <View style={styles.drawer}>
       <View style={styles.drawerHeader}>
-        <Logo size={34} />
+        <PartnerLogo size={34} />
         <View style={styles.fill}>
           <T size={15} weight={700} color={md3.onSurface} numberOfLines={1}>
             Happy Health 24
