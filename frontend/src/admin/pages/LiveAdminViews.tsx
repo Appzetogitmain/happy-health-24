@@ -1,4 +1,19 @@
+import { Activity, Building2, CalendarCheck, ClipboardCheck, IndianRupee, ShieldCheck } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
+import { Link } from 'react-router-dom';
+import {
+  DirectoryHighlightsCard,
+  KpiMetricsRow,
+  PriorityListCard,
+  ServiceMixCard,
+  TabbedFeedCard,
+  VolumeBarChartCard,
+  type DirectoryPersonRow,
+  type FeedEntry,
+  type KpiMetricItem,
+  type PriorityRowItem,
+  type ServiceMixItem,
+} from '../components/DashboardBento';
 import {
   ApiError,
   assignAdminCase,
@@ -73,18 +88,41 @@ function errMsg(err: unknown): string {
 export function LiveDashboardView() {
   const [summary, setSummary] = useState<AdminSummaryResponse | null>(null);
   const [recon, setRecon] = useState<AdminReconciliationResponse | null>(null);
+  const [providers, setProviders] = useState<AdminProviderOrgItem[]>([]);
+  const [users, setUsers] = useState<SessionAccount[]>([]);
+  const [bookings, setBookings] = useState<AdminBookingItem[]>([]);
+  const [verifications, setVerifications] = useState<AdminVerificationItem[]>([]);
+  const [audits, setAudits] = useState<AdminAuditItem[]>([]);
+  const [trips, setTrips] = useState<AdminTripItem[]>([]);
+  const [sosList, setSosList] = useState<AdminSosItem[]>([]);
+  const [chartMode, setChartMode] = useState<'volume' | 'count'>('volume');
   const [error, setError] = useState('');
 
   useEffect(() => {
     const ctrl = new AbortController();
-    Promise.all([fetchAdminSummary(ctrl.signal), fetchAdminReconciliation(ctrl.signal)])
-      .then(([s, r]) => {
-        setSummary(s);
-        setRecon(r);
-      })
-      .catch(e => {
-        if (!ctrl.signal.aborted) setError(errMsg(e));
-      });
+    Promise.allSettled([
+      fetchAdminSummary(ctrl.signal),
+      fetchAdminReconciliation(ctrl.signal),
+      fetchAdminProviders({}, ctrl.signal),
+      fetchAdminUsers(ctrl.signal),
+      fetchAdminBookings(ctrl.signal),
+      fetchAdminVerificationQueue(ctrl.signal),
+      fetchAdminAudit(ctrl.signal),
+      fetchAdminTrips(ctrl.signal),
+      fetchAdminSos(ctrl.signal),
+    ]).then(([sRes, rRes, pRes, uRes, bRes, vRes, aRes, tRes, sosRes]) => {
+      if (ctrl.signal.aborted) return;
+      if (sRes.status === 'fulfilled') setSummary(sRes.value);
+      else setError(errMsg(sRes.reason));
+      if (rRes.status === 'fulfilled') setRecon(rRes.value);
+      if (pRes.status === 'fulfilled') setProviders(pRes.value.items);
+      if (uRes.status === 'fulfilled') setUsers(uRes.value.items);
+      if (bRes.status === 'fulfilled') setBookings(bRes.value.items);
+      if (vRes.status === 'fulfilled') setVerifications(vRes.value.items);
+      if (aRes.status === 'fulfilled') setAudits(aRes.value.items);
+      if (tRes.status === 'fulfilled') setTrips(tRes.value.items);
+      if (sosRes.status === 'fulfilled') setSosList(sosRes.value.items);
+    });
     return () => ctrl.abort();
   }, []);
 
@@ -94,46 +132,251 @@ export function LiveDashboardView() {
   const totalVolumeMinor = summary
     ? Object.values(summary.bookingsByStatus).reduce((sum, x) => sum + x.totalMinor, 0)
     : 0;
+  const completedCount = summary?.bookingsByStatus?.completed?.count ?? 0;
+  const openSosCount = sosList.filter(s => !s.closedAt).length;
+
+  const kpiItems: KpiMetricItem[] = [
+    {
+      id: 'bookings',
+      label: 'Total bookings',
+      value: summary ? String(totalBookings) : '—',
+      badge: summary ? `${completedCount} completed` : undefined,
+      badgeTone: totalBookings > 0 ? 'good' : 'neutral',
+      caption: summary?.dataFreshness ?? 'Live server',
+      icon: CalendarCheck,
+      to: '/admin/bookings',
+    },
+    {
+      id: 'payments',
+      label: 'Captured payments',
+      value: recon ? formatInr(recon.capturedPaymentsMinor / 100) : '—',
+      badge: recon
+        ? recon.balanced
+          ? 'Balanced'
+          : formatInr(recon.discrepancyMinor / 100)
+        : undefined,
+      badgeTone: recon ? (recon.balanced ? 'good' : 'bad') : 'neutral',
+      caption: recon ? `Refunds ${formatInr(recon.refundsCommittedMinor / 100)}` : 'Ledger check',
+      icon: IndianRupee,
+      to: '/admin/finance/settlements',
+    },
+    {
+      id: 'verification',
+      label: 'Verification queue',
+      value: String(verifications.length),
+      badge: verifications.length > 0 ? 'Needs review' : 'All clear',
+      badgeTone: verifications.length > 0 ? 'warn' : 'good',
+      caption: `${providers.length} providers synced`,
+      icon: ClipboardCheck,
+      to: '/admin/verification',
+    },
+    {
+      id: 'dispatches',
+      label: 'Live trips & SOS',
+      value: String(trips.length),
+      badge: openSosCount > 0 ? `${openSosCount} SOS open` : 'No active SOS',
+      badgeTone: openSosCount > 0 ? 'bad' : 'good',
+      caption: 'Emergency & field dispatch',
+      icon: Activity,
+      to: openSosCount > 0 ? '/admin/escalations' : '/admin/live-trips',
+    },
+  ];
+
+  const statusEntries = summary ? Object.entries(summary.bookingsByStatus) : [];
+  const bars = statusEntries.map(([status, info]) => ({
+    key: status,
+    label: status.replace(/_/g, ' '),
+    value: chartMode === 'volume' ? Math.round(info.totalMinor / 100) : info.count,
+    displayValue:
+      chartMode === 'volume' ? formatInr(info.totalMinor / 100) : `${info.count} bookings`,
+  }));
+
+  const categoryCounts = bookings.reduce<Record<string, number>>((acc, item) => {
+    const key = item.category || 'other';
+    acc[key] = (acc[key] ?? 0) + 1;
+    return acc;
+  }, {});
+  const categoryMix: ServiceMixItem[] = Object.entries(categoryCounts)
+    .map(([key, count]) => ({
+      key,
+      label: key.replace(/_/g, ' '),
+      count,
+      share: bookings.length > 0 ? Math.round((count / bookings.length) * 100) : 0,
+    }))
+    .sort((a, b) => b.count - a.count);
+
+  const directoryRows: DirectoryPersonRow[] = users.slice(0, 4).map(u => ({
+    id: u.id,
+    name: u.displayName || u.email || u.phone || 'User account',
+    meta: u.email || u.phone || u.status,
+    countLabel: u.status,
+    to: '/admin/users',
+  }));
+
+  const providerItems: PriorityRowItem[] = providers.slice(0, 5).map(org => {
+    const normalized = org.status.toLowerCase();
+    const isGood = normalized === 'approved' || normalized === 'active';
+    const isWarn = normalized === 'pending' || normalized === 'under_review';
+    return {
+      id: org.id,
+      title: org.displayName || org.legalName,
+      subtitle: org.legalName,
+      metric: `v${org.version}`,
+      statusLabel: isGood ? 'Active' : isWarn ? 'Pending' : org.status,
+      statusTone: isGood ? 'good' : isWarn ? 'warn' : 'bad',
+      icon: Building2,
+      to: '/admin/partners',
+    };
+  });
+
+  const verificationFeed: FeedEntry[] = verifications.slice(0, 4).map(v => ({
+    id: v.id,
+    title: `${v.subjectType} · ${v.documentType}`,
+    meta: `Document v${v.version}`,
+    timestamp: v.submittedAt.slice(0, 10),
+    summary: `Review: ${v.reviewStatus.replace(/_/g, ' ')} · External check: ${v.externalCheckStatus.replace(/_/g, ' ')}`,
+    tone: v.reviewStatus === 'pending' ? 'warn' : 'neutral',
+    to: '/admin/verification',
+  }));
+
+  const auditFeed: FeedEntry[] = audits.slice(0, 4).map(a => ({
+    id: a.id,
+    title: a.action,
+    meta: `${a.actorContext || 'Staff'} · ${a.targetType}`,
+    timestamp: a.occurredAt.slice(11, 16) || a.occurredAt.slice(0, 10),
+    summary: a.reason || `Target ID: ${a.targetId}`,
+    tone: 'neutral',
+    to: '/admin/staff',
+  }));
 
   return (
     <div className="space-y-6">
-      <PageHeader
-        title="Operations overview"
-        subtitle={summary ? `Live server data · ${summary.generatedAt}` : 'Loading live server metrics...'}
-      />
-      {error && (
-        <div className="rounded-lg border border-hh-red/20 bg-hh-red-tint px-4 py-3 text-sm text-hh-bad">{error}</div>
-      )}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <StatCard label="Total bookings" value={String(totalBookings)} />
-        <StatCard label="Booking volume" value={formatInr(totalVolumeMinor / 100)} />
-        <StatCard
-          label="Captured payments"
-          value={recon ? formatInr(recon.capturedPaymentsMinor / 100) : '—'}
-        />
-        <StatCard
-          label="Ledger reconciliation"
-          value={recon ? (recon.balanced ? 'Balanced' : formatInr(recon.discrepancyMinor / 100)) : '—'}
-        />
-      </div>
-      {summary && (
-        <div className="rounded-xl border border-hh-line bg-hh-surface p-5 space-y-2">
-          <h2 className="text-sm font-semibold text-hh-ink">Bookings by status</h2>
-          {Object.keys(summary.bookingsByStatus).length === 0 ? (
-            <p className="text-sm text-hh-sub">No bookings recorded yet.</p>
-          ) : (
-            <div className="grid gap-2 sm:grid-cols-2">
-              {Object.entries(summary.bookingsByStatus).map(([status, info]) => (
-                <div key={status} className="flex items-center justify-between rounded-lg bg-hh-bg px-3 py-2 text-sm">
-                  <StatusBadge label={status} tone="info" />
-                  <span className="tabular-nums text-hh-ink">
-                    {info.count} · {formatInr(info.totalMinor / 100)}
-                  </span>
-                </div>
-              ))}
-            </div>
-          )}
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-hh-sub">
+        <div className="flex items-center gap-2">
+          <span className="h-2 w-2 rounded-full bg-hh-green" />
+          <span>
+            {summary
+              ? `Live server · ${summary.dataFreshness} · Updated ${summary.generatedAt.slice(0, 16).replace('T', ' ')}`
+              : 'Loading live server metrics...'}
+          </span>
         </div>
+        {recon && (
+          <span className="inline-flex items-center gap-1.5 font-medium text-hh-ink">
+            <ShieldCheck className="h-3.5 w-3.5 text-hh-good" strokeWidth={1.5} />
+            {recon.balanced
+              ? 'Ledger reconciliation balanced'
+              : `Discrepancy ${formatInr(recon.discrepancyMinor / 100)}`}
+          </span>
+        )}
+      </div>
+
+      {error && (
+        <div className="rounded-2xl border border-hh-red/20 bg-hh-red-tint px-4 py-3 text-sm text-hh-bad">
+          {error}
+        </div>
+      )}
+
+      <KpiMetricsRow items={kpiItems} />
+
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+        <div className="space-y-5 lg:col-span-8">
+          <VolumeBarChartCard
+            title="Bookings by status"
+            subtitle="Live breakdown across current booking lifecycle states"
+            heroValue={
+              chartMode === 'volume'
+                ? formatInr(totalVolumeMinor / 100)
+                : `${totalBookings} bookings`
+            }
+            heroDelta={summary ? `${summary.currency} ledger` : undefined}
+            mode={chartMode}
+            onModeChange={val => setChartMode(val as 'volume' | 'count')}
+            modeOptions={[
+              { value: 'volume', label: 'Volume' },
+              { value: 'count', label: 'Orders' },
+            ]}
+            bars={bars}
+            emptyMessage="No live bookings recorded on server yet."
+          />
+
+          <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
+            <ServiceMixCard
+              title="Bookings by category"
+              subtitle="Live category distribution across recent orders"
+              items={categoryMix}
+              footerLabel="Manage catalog"
+              footerTo="/admin/catalog"
+              emptyMessage="No category bookings recorded on server yet."
+            />
+
+            <DirectoryHighlightsCard
+              title="Registered users"
+              subtitle={`${users.length} accounts synced from server`}
+              rows={directoryRows}
+              footerLabel="All users"
+              footerTo="/admin/users"
+            />
+          </div>
+        </div>
+
+        <div className="space-y-5 lg:col-span-4">
+          <PriorityListCard
+            title="Provider organizations"
+            subtitle="Live registered partner standings"
+            items={providerItems}
+            footerLabel="All partners"
+            footerTo="/admin/partners"
+            emptyMessage="No provider organizations registered yet."
+          />
+
+          <TabbedFeedCard
+            title="Operations attention"
+            tabs={[
+              {
+                id: 'verification',
+                label: 'Verifications',
+                items: verificationFeed,
+                footerLabel: 'Open verification queue',
+                footerTo: '/admin/verification',
+              },
+              {
+                id: 'audit',
+                label: 'Audit log',
+                items: auditFeed,
+                footerLabel: 'View staff audit log',
+                footerTo: '/admin/staff',
+              },
+            ]}
+            emptyMessage="No pending verification items or recent audit entries."
+          />
+        </div>
+      </div>
+
+      {summary && Object.keys(summary.obligationsByStatusMinor).length > 0 && (
+        <section className="hh-admin-card p-5">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-sm font-semibold text-hh-ink">Partner obligation ledger</h2>
+            <Link
+              to="/admin/finance/settlements"
+              className="hh-admin-cta inline-flex h-8 items-center rounded-full px-3.5 text-xs font-medium"
+            >
+              Open settlements
+            </Link>
+          </div>
+          <div className="mt-3 grid gap-2.5 sm:grid-cols-3">
+            {Object.entries(summary.obligationsByStatusMinor).map(([status, minor]) => (
+              <div
+                key={status}
+                className="flex items-center justify-between rounded-2xl bg-hh-tint px-4 py-2.5 text-sm"
+              >
+                <StatusBadge label={status.replace(/_/g, ' ')} tone="info" />
+                <span className="font-medium tabular-nums text-hh-ink">
+                  {formatInr(minor / 100)}
+                </span>
+              </div>
+            ))}
+          </div>
+        </section>
       )}
     </div>
   );

@@ -172,6 +172,270 @@ h3,
   background-color: #0e1c1b;
 }
 
+/* Scoped Admin Studio palette — keeps public landing tokens untouched */
+.hh-admin {
+  --hh-bg: #f4f4f5;
+  --hh-surface: #ffffff;
+  --hh-paper: #f8f8fa;
+  --hh-ink: #18181b;
+  --hh-sub: #71717a;
+  --hh-line: #e6e6ea;
+  --hh-primary: #df0b12;
+  --hh-deep: #b9080e;
+  --hh-on-deep: #ffffff;
+  --hh-aqua: #df0b12;
+  --hh-link: #18181b;
+  --hh-tint: #f4f4f6;
+  --hh-tint-line: #d4d4d8;
+  --hh-good: #15803d;
+  --hh-green: #16a34a;
+  --hh-green-tint: #eaf8ee;
+  --hh-bad: #be123c;
+  --hh-red: #dc2626;
+  --hh-red-tint: #feecee;
+  --hh-amber: #b45309;
+  --hh-amber-tint: #fef3c7;
+  --hh-accent: #18181b;
+  --hh-accent-tint: #f4f4f6;
+}
+
+.dark .hh-admin {
+  --hh-bg: #0c0d10;
+  --hh-surface: #15161b;
+  --hh-paper: #1b1d24;
+  --hh-ink: #f4f4f5;
+  --hh-sub: #a1a1aa;
+  --hh-line: #272830;
+  --hh-primary: #e1141b;
+  --hh-deep: #b9080e;
+  --hh-on-deep: #ffffff;
+  --hh-aqua: #fb7185;
+  --hh-link: #f4f4f5;
+  --hh-tint: #1f2129;
+  --hh-tint-line: #343642;
+  --hh-good: #4ade80;
+  --hh-green: #22c55e;
+  --hh-green-tint: rgba(34, 197, 94, 0.14);
+  --hh-bad: #fda4af;
+  --hh-red: #fb7185;
+  --hh-red-tint: rgba(244, 63, 94, 0.15);
+  --hh-amber: #fbbf24;
+  --hh-amber-tint: rgba(245, 158, 11, 0.14);
+  --hh-accent: #f4f4f5;
+  --hh-accent-tint: #1f2129;
+}
+
+.hh-admin-card {
+  background-color: var(--hh-surface);
+  border: 1px solid var(--hh-line);
+  border-radius: 24px;
+  box-shadow: 0 1px 2px rgba(24, 24, 27, 0.03), 0 10px 28px -18px rgba(24, 24, 27, 0.08);
+}
+
+.dark .hh-admin-card {
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+}
+
+.hh-admin-inset {
+  background-color: var(--hh-tint);
+  border-radius: 18px;
+}
+
+.hh-admin-sidebar {
+  background-color: #111114;
+  border-right: 1px solid #232329;
+}
+
+.dark .hh-admin-sidebar {
+  background-color: #0b0b0e;
+  border-right: 1px solid #202026;
+}
+
+.hh-admin-nav-active {
+  background-color: #df0b12;
+  color: #ffffff;
+  box-shadow: 0 4px 14px -4px rgba(251, 10, 17, 0.38);
+}
+
+.dark .hh-admin-nav-active {
+  background-color: #e1141b;
+  color: #ffffff;
+  box-shadow: 0 4px 14px -4px rgba(251, 10, 17, 0.45);
+}
+
+.hh-admin-cta {
+  background-color: #df0b12;
+  color: #ffffff;
+  box-shadow: 0 2px 10px -2px rgba(251, 10, 17, 0.28);
+  transition: background-color 150ms cubic-bezier(0.22, 1, 0.36, 1), transform 120ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.hh-admin-cta:hover {
+  background-color: #c50910;
+}
+
+.dark .hh-admin-cta {
+  background-color: #e1141b;
+  color: #ffffff;
+  box-shadow: 0 2px 10px -2px rgba(251, 10, 17, 0.35);
+}
+
+.dark .hh-admin-cta:hover {
+  background-color: #f0242c;
+}
+
+.hh-admin-bar-muted {
+  background: linear-gradient(180deg, #e4e4e7 0%, #f4f4f5 100%);
+}
+
+.dark .hh-admin-bar-muted {
+  background: linear-gradient(180deg, #2d2f39 0%, #1d1f26 100%);
+}
+
+.hh-admin-bar-active {
+  background: linear-gradient(180deg, #fb0a11 0%, #c8080f 100%);
+}
+
+.dark .hh-admin-bar-active {
+  background: linear-gradient(180deg, #ff3b42 0%, #df0b12 100%);
+}
+
+/* Smooth page, drawer, popover, and tactile button motion */
+@keyframes hhAdminPageEnter {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.994);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes hhAdminTitleEnter {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes hhAdminPopoverEnter {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes hhAdminDrawerRight {
+  from {
+    opacity: 0;
+    transform: translateX(24px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes hhAdminDrawerLeft {
+  from {
+    opacity: 0;
+    transform: translateX(-24px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes hhAdminBackdropEnter {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes hhAdminModalEnter {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.hh-admin-page-enter {
+  animation: hhAdminPageEnter 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.hh-admin-title-enter {
+  animation: hhAdminTitleEnter 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.hh-admin-popover-enter {
+  animation: hhAdminPopoverEnter 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.hh-admin-drawer-right {
+  animation: hhAdminDrawerRight 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.hh-admin-drawer-left {
+  animation: hhAdminDrawerLeft 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.hh-admin-backdrop-enter {
+  animation: hhAdminBackdropEnter 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.hh-admin-modal-enter {
+  animation: hhAdminModalEnter 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.hh-admin button,
+.hh-admin a.hh-admin-cta {
+  transition:
+    background-color 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    color 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 140ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.hh-admin button:active:not(:disabled),
+.hh-admin a.hh-admin-cta:active {
+  transform: scale(0.98);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hh-admin-page-enter,
+  .hh-admin-title-enter,
+  .hh-admin-popover-enter,
+  .hh-admin-drawer-right,
+  .hh-admin-drawer-left,
+  .hh-admin-backdrop-enter,
+  .hh-admin-modal-enter {
+    animation: none;
+  }
+
+  .hh-admin button,
+  .hh-admin a.hh-admin-cta {
+    transition: none;
+  }
+}
+
 /* Custom thin scrollbars matching Happy Health 24 surface tokens */
 * {
   scrollbar-width: thin;
@@ -198,4 +462,15 @@ h3,
 
 *::-webkit-scrollbar-button {
   display: none;
+}
+
+.hh-no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.hh-no-scrollbar::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
 }

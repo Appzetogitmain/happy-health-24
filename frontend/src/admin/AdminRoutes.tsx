@@ -66,7 +66,8 @@ function ProtectedAdminShell() {
 export function AdminRoutes() {
   return (
     <AdminProvider>
-      <Routes>
+      <div className="hh-admin min-h-screen bg-hh-bg text-hh-ink antialiased">
+        <Routes>
         <Route path="login" element={<AdminLoginPage />} />
         <Route element={<ProtectedAdminShell />}>
           <Route index element={<RoleGuard section="dashboard" element={<DashboardPage />} />} />
@@ -129,7 +130,8 @@ export function AdminRoutes() {
           <Route path="staff/audit/:id" element={<RoleGuard demoOnly section="staff" element={<AuditEntryDetailPage />} />} />
           <Route path="settings" element={<RoleGuard section="settings" element={<SettingsPage />} />} />
         </Route>
-      </Routes>
+        </Routes>
+      </div>
     </AdminProvider>
   );
 }
