@@ -8,6 +8,7 @@ import {
   Building2,
   CalendarCheck,
   ClipboardCheck,
+  Clock,
   Droplets,
   ExternalLink,
   FolderKanban,
@@ -59,7 +60,8 @@ const NAV_GROUPS: NavGroup[] = [
     items: [
       { to: '/admin', label: 'Dashboard', section: 'dashboard', icon: LayoutDashboard, end: true },
       { to: '/admin/verification', label: 'Verification queue', section: 'verification', icon: ClipboardCheck },
-      { to: '/admin/partners', label: 'Partners', section: 'partners', icon: Building2 },
+      { to: '/admin/partners/active', label: 'Active partners', section: 'partners', icon: Building2 },
+      { to: '/admin/partners/pending', label: 'Pending partners', section: 'partners', icon: Clock },
       { to: '/admin/riders', label: 'Riders & fleet', section: 'riders', icon: Bike },
       { to: '/admin/users', label: 'Users & clusters', section: 'users', icon: Users },
     ],

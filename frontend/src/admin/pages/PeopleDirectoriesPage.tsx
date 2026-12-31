@@ -7,10 +7,10 @@ import { LiveProvidersView, LiveRidersView, LiveUsersView } from './LiveAdminVie
 import { documentsReady } from '../store/demoRules';
 import type { Partner, PatientUser, Rider } from '../types';
 
-export function PartnersPage() {
+export function PartnersPage({ mode = 'all' }: { mode?: 'all' | 'active' | 'pending' }) {
   const { auth, authMode, state, updateState, logAction } = useAdmin();
   if (authMode === 'server') {
-    return <LiveProvidersView />;
+    return <LiveProvidersView mode={mode} />;
   }
   const [search, setSearch] = useState('');
   const [catFilter, setCatFilter] = useState('all');
@@ -18,6 +18,8 @@ export function PartnersPage() {
   const [statusAction, setStatusAction] = useState<{ partner: Partner; status: Partner['status'] } | null>(null);
 
   const filtered = state.partners.filter(p => {
+    if (mode === 'active' && p.status !== 'approved') return false;
+    if (mode === 'pending' && p.status !== 'pending') return false;
     if (catFilter !== 'all' && p.category !== catFilter) return false;
     if (search && !`${p.businessName} ${p.ownerName} ${p.code} ${p.city}`.toLowerCase().includes(search.toLowerCase())) {
       return false;
@@ -82,8 +84,14 @@ export function PartnersPage() {
   return (
     <div className="space-y-5">
       <PageHeader
-        title="Partners"
-        subtitle="Manage provider listings, branches, compliance visibility, and blacklisting"
+        title={mode === 'active' ? 'Active partners' : mode === 'pending' ? 'Pending partners' : 'Partners'}
+        subtitle={
+          mode === 'active'
+            ? 'Approved and live provider listings'
+            : mode === 'pending'
+              ? 'Provider listings awaiting review and approval'
+              : 'Manage provider listings, branches, compliance visibility, and blacklisting'
+        }
       />
       <FilterBar search={search} onSearch={setSearch}>
         <select

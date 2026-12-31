@@ -16,6 +16,7 @@ import {
   verifyOtpCode,
   verifyPassword,
 } from './crypto.js';
+import { ProviderOrg } from '../providers/providers.model.js';
 import {
   Account,
   OrgMembership,
@@ -78,13 +79,96 @@ export async function createSession(opts: {
   };
 }
 
+async function getPartnerOrgStatuses(accountId: AccountDocument['_id']): Promise<string[]> {
+  const memberships = await OrgMembership.find({ accountId, status: 'active' })
+    .select('organizationId')
+    .lean();
+  const memberOrgIds = memberships.map(m => m.organizationId);
+  const orgs = await ProviderOrg.find({
+    $or: [
+      { ownerAccountId: accountId },
+      ...(memberOrgIds.length ? [{ _id: { $in: memberOrgIds } }] : []),
+    ],
+  })
+    .select('status')
+    .lean();
+  return orgs.map(o => o.status);
+}
+
+export function checkPartnerChallengeEligibility(
+  intent: 'signin' | 'register' | undefined,
+  accountExists: boolean,
+  orgStatuses: string[],
+):
+  | { allowed: true }
+  | { allowed: false; httpStatus: 403 | 404 | 409; errorCode: 'FORBIDDEN' | 'NOT_FOUND' | 'CONFLICT'; reason: string; message: string } {
+  if (!intent) return { allowed: true };
+  if (intent === 'signin') {
+    if (!accountExists || orgStatuses.length === 0) {
+      return {
+        allowed: false,
+        httpStatus: 404,
+        errorCode: 'NOT_FOUND',
+        reason: 'PARTNER_NOT_REGISTERED',
+        message: 'No partner account is registered with this number. Please register first.',
+      };
+    }
+    const login = checkPartnerLoginEligibility(orgStatuses);
+    if (!login.allowed) {
+      return {
+        allowed: false,
+        httpStatus: 403,
+        errorCode: 'FORBIDDEN',
+        reason: login.code,
+        message: login.message,
+      };
+    }
+    return { allowed: true };
+  }
+  if (accountExists && orgStatuses.length > 0) {
+    const login = checkPartnerLoginEligibility(orgStatuses);
+    if (!login.allowed) {
+      return {
+        allowed: false,
+        httpStatus: 403,
+        errorCode: 'FORBIDDEN',
+        reason: login.code,
+        message: login.message,
+      };
+    }
+    return {
+      allowed: false,
+      httpStatus: 409,
+      errorCode: 'CONFLICT',
+      reason: 'PARTNER_ALREADY_REGISTERED',
+      message: 'This number is already registered. Please sign in.',
+    };
+  }
+  return { allowed: true };
+}
+
 export async function requestOtpChallenge(opts: {
   context: 'patient' | 'partner';
   phone: string;
+  intent?: 'signin' | 'register';
 }) {
   const destination = normalizePhone(opts.phone);
   if (!destination) {
     throw new HttpError(400, 'Invalid phone number', undefined, 'VALIDATION_FAILED');
+  }
+
+  if (opts.context === 'partner' && opts.intent) {
+    const existing = await Account.findOne({ context: 'partner', phone: destination })
+      .select('_id status')
+      .lean();
+    if (existing && existing.status !== 'active') {
+      throw new HttpError(403, 'Account is not active', undefined, 'FORBIDDEN');
+    }
+    const orgStatuses = existing ? await getPartnerOrgStatuses(existing._id) : [];
+    const eligibility = checkPartnerChallengeEligibility(opts.intent, Boolean(existing), orgStatuses);
+    if (!eligibility.allowed) {
+      throw new HttpError(eligibility.httpStatus, eligibility.message, { reason: eligibility.reason }, eligibility.errorCode);
+    }
   }
 
   const current = now();
@@ -147,6 +231,27 @@ export async function requestOtpChallenge(opts: {
   };
 }
 
+export function checkPartnerLoginEligibility(orgStatuses: string[]):
+  | { allowed: true }
+  | { allowed: false; code: 'PARTNER_PENDING_APPROVAL' | 'PARTNER_SUSPENDED'; message: string } {
+  // No org yet means first-time registration still needs a session to create the org.
+  if (orgStatuses.length === 0 || orgStatuses.some(s => s === 'active')) {
+    return { allowed: true };
+  }
+  if (orgStatuses.some(s => s === 'draft')) {
+    return {
+      allowed: false,
+      code: 'PARTNER_PENDING_APPROVAL',
+      message: 'Your partner request is under review by our admin team. You can sign in once approved.',
+    };
+  }
+  return {
+    allowed: false,
+    code: 'PARTNER_SUSPENDED',
+    message: 'Your partner account has been rejected or suspended. Please contact support.',
+  };
+}
+
 export async function verifyOtpChallengeAndCreateSession(opts: {
   challengeId: string;
   code: string;
@@ -202,6 +307,12 @@ export async function verifyOtpChallengeAndCreateSession(opts: {
     });
   } else if (account.status !== 'active') {
     throw new HttpError(403, 'Account is not active', undefined, 'FORBIDDEN');
+  } else if (challenge.context === 'partner') {
+    const orgStatuses = await getPartnerOrgStatuses(account._id);
+    const eligibility = checkPartnerLoginEligibility(orgStatuses);
+    if (!eligibility.allowed) {
+      throw new HttpError(403, eligibility.message, { reason: eligibility.code }, 'FORBIDDEN');
+    }
   }
 
   const session = await createSession({

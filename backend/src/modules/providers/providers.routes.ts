@@ -22,6 +22,7 @@ import {
   requirePermission,
 } from '../identity/auth.middleware.js';
 import { Account, OrgMembership } from '../identity/identity.model.js';
+import { revokeAllSessionsForAccount } from '../identity/identity.service.js';
 import { NotificationInbox } from '../jobs/jobs.model.js';
 import { sendPushToAccounts } from '../jobs/push.js';
 import { Attachment } from '../records/records.model.js';
@@ -29,6 +30,7 @@ import { CapacityWindow } from '../bookings/bookings.model.js';
 import { PharmacyStock } from '../services/services.model.js';
 import { CatalogItem, ProviderOffering } from './catalog.model.js';
 import { checkEnrollmentEligibility, evaluateEnrollmentEligibility } from './eligibility.js';
+import { fetchAdminProviderFullDetail } from './partnerDetail.js';
 import { Branch, ProviderOrg, ServiceEnrollment, Vehicle } from './providers.model.js';
 import { DocumentSubmission, ServiceDocumentRule, deduplicateServiceDocuments, getRequiredDocuments } from './verification.model.js';
 
@@ -38,6 +40,7 @@ const createOrgSchema = {
   body: z.object({
     legalName: z.string().min(2).max(160),
     displayName: z.string().min(2).max(120),
+    ownerName: z.string().trim().min(1).max(120).optional(),
   }),
 };
 
@@ -46,6 +49,13 @@ router.post('/providers/orgs', requireAuth(['partner']), validate(createOrgSchem
   const { body } = getValidated<typeof createOrgSchema>(res);
 
   const created = await withTransaction(async session => {
+    if (body.ownerName) {
+      await Account.updateOne(
+        { _id: auth.accountId },
+        { $set: { displayName: body.ownerName } },
+        { session },
+      );
+    }
     const [org] = await ProviderOrg.create(
       [
         {
@@ -677,14 +687,24 @@ router.get('/providers/orgs', requireAuth(['partner']), async (_req, res) => {
   const auth = getAuth(res);
   const memberships = await OrgMembership.find({ accountId: auth.accountId, status: 'active' }).lean();
   const orgs = await ProviderOrg.find({ _id: { $in: memberships.map(m => m.organizationId) } }).lean();
+  const ownerIds = [...new Set(orgs.map(o => o.ownerAccountId.toString()))];
+  const owners = ownerIds.length
+    ? await Account.find({ _id: { $in: ownerIds } }).select('displayName phone').lean()
+    : [];
+  const ownerById = new Map(owners.map(a => [a._id.toString(), a]));
   res.status(200).json({
-    items: orgs.map(o => ({
-      id: o._id.toString(),
-      legalName: o.legalName,
-      displayName: o.displayName,
-      status: o.status,
-      version: o.version,
-    })),
+    items: orgs.map(o => {
+      const owner = ownerById.get(o.ownerAccountId.toString());
+      return {
+        id: o._id.toString(),
+        legalName: o.legalName,
+        displayName: o.displayName,
+        status: o.status,
+        version: o.version,
+        ownerName: owner?.displayName || null,
+        ownerPhone: owner?.phone ?? null,
+      };
+    }),
   });
 });
 
@@ -725,6 +745,8 @@ router.get(
         id: b._id.toString(),
         name: b.name,
         city: b.city,
+        addressLine: b.addressLine,
+        postalCode: b.postalCode,
         online: b.online,
         suspended: b.suspended,
       })),
@@ -796,6 +818,17 @@ router.get(
         submittedAt: d.submittedAt.toISOString(),
       })),
     });
+  },
+);
+
+router.get(
+  '/admin/providers/:orgId/full',
+  requireAuth(['admin']),
+  requirePermission('providers.read'),
+  async (req, res) => {
+    const orgId = objectIdSchema.parse(req.params.orgId);
+    const detail = await fetchAdminProviderFullDetail(orgId);
+    res.status(200).json(detail);
   },
 );
 
@@ -891,16 +924,25 @@ router.post(
     if (!org) throw new HttpError(404, 'Organization not found', undefined, 'NOT_FOUND');
 
     const current = now();
+    const prevStatus = org.status;
     if (body.decision === 'approved') {
       org.status = 'active';
       org.suspensionReason = '';
       org.version += 1;
       await org.save();
 
+      const enrollmentStatuses =
+        prevStatus === 'suspended' || prevStatus === 'closed'
+          ? (['draft', 'submitted', 'under_review', 'changes_requested', 'rejected'] as const)
+          : (['draft', 'submitted', 'under_review', 'changes_requested'] as const);
       await Promise.all([
         ServiceEnrollment.updateMany(
-          { organizationId: org._id, verificationStatus: { $in: ['draft', 'submitted', 'under_review', 'changes_requested'] } },
+          { organizationId: org._id, verificationStatus: { $in: enrollmentStatuses } },
           { $set: { verificationStatus: 'approved', online: true }, $inc: { version: 1 } },
+        ),
+        ServiceEnrollment.updateMany(
+          { organizationId: org._id, verificationStatus: 'approved', suspended: false },
+          { $set: { online: true } },
         ),
         Branch.updateMany({ organizationId: org._id, suspended: false }, { $set: { online: true } }),
         DocumentSubmission.updateMany(
@@ -914,15 +956,25 @@ router.post(
       org.version += 1;
       await org.save();
 
+      const members = await OrgMembership.find({ organizationId: org._id, status: 'active' })
+        .select('accountId')
+        .lean();
+      const accountIdsToRevoke = [
+        ...new Set([org.ownerAccountId.toString(), ...members.map(m => m.accountId.toString())]),
+      ];
+
       await Promise.all([
         ServiceEnrollment.updateMany(
           { organizationId: org._id, verificationStatus: { $in: ['draft', 'submitted', 'under_review'] } },
           { $set: { verificationStatus: 'rejected', online: false }, $inc: { version: 1 } },
         ),
+        ServiceEnrollment.updateMany({ organizationId: org._id }, { $set: { online: false } }),
+        Branch.updateMany({ organizationId: org._id }, { $set: { online: false } }),
         DocumentSubmission.updateMany(
           { organizationId: org._id, reviewStatus: { $in: ['submitted', 'under_review'] } },
           { $set: { reviewStatus: 'rejected', reviewNotes: body.notes, reviewedBy: auth.accountId, reviewedAt: current } },
         ),
+        ...accountIdsToRevoke.map(id => revokeAllSessionsForAccount(id, 'provider_org_rejected')),
       ]);
     } else {
       org.suspensionReason = body.notes;
@@ -1216,6 +1268,125 @@ const listAdminProvidersSchema = {
   }),
 };
 
+type OrgSummaryInput = {
+  _id: { toString(): string };
+  ownerAccountId?: { toString(): string } | null;
+  legalName: string;
+  displayName: string;
+  status: string;
+  suspensionReason: string;
+  version: number;
+  createdAt?: Date | null;
+  updatedAt?: Date | null;
+};
+
+export function summarizeProviderOrgs(
+  orgs: OrgSummaryInput[],
+  related: {
+    owners: Array<{ _id: { toString(): string }; displayName: string; phone?: string | null; email?: string | null; status: string }>;
+    branches: Array<{ organizationId: { toString(): string }; city: string; state: string; online: boolean; suspended: boolean }>;
+    enrollments: Array<{ organizationId: { toString(): string }; category: string; verificationStatus: string; online: boolean; suspended: boolean }>;
+    docs: Array<{ organizationId: { toString(): string }; reviewStatus: string }>;
+    vehicles: Array<{ organizationId: { toString(): string } }>;
+  },
+) {
+  const ownerById = new Map(related.owners.map(a => [a._id.toString(), a]));
+
+  const branchByOrg = new Map<string, { count: number; onlineCount: number; suspendedCount: number; locations: Set<string> }>();
+  for (const b of related.branches) {
+    const key = b.organizationId.toString();
+    let entry = branchByOrg.get(key);
+    if (!entry) {
+      entry = { count: 0, onlineCount: 0, suspendedCount: 0, locations: new Set() };
+      branchByOrg.set(key, entry);
+    }
+    entry.count += 1;
+    if (b.suspended) entry.suspendedCount += 1;
+    else if (b.online) entry.onlineCount += 1;
+    const loc = [b.city, b.state].map(s => s.trim()).filter(Boolean).join(', ');
+    if (loc) entry.locations.add(loc);
+  }
+
+  const servicesByOrg = new Map<
+    string,
+    Map<string, { category: string; count: number; approvedCount: number; rejectedCount: number; onlineCount: number }>
+  >();
+  for (const e of related.enrollments) {
+    const key = e.organizationId.toString();
+    let byCat = servicesByOrg.get(key);
+    if (!byCat) {
+      byCat = new Map();
+      servicesByOrg.set(key, byCat);
+    }
+    let cat = byCat.get(e.category);
+    if (!cat) {
+      cat = { category: e.category, count: 0, approvedCount: 0, rejectedCount: 0, onlineCount: 0 };
+      byCat.set(e.category, cat);
+    }
+    cat.count += 1;
+    if (e.verificationStatus === 'approved') cat.approvedCount += 1;
+    else if (e.verificationStatus === 'rejected') cat.rejectedCount += 1;
+    if (e.online && !e.suspended) cat.onlineCount += 1;
+  }
+
+  const docsByOrg = new Map<string, { total: number; approved: number; pending: number; rejected: number }>();
+  for (const d of related.docs) {
+    const key = d.organizationId.toString();
+    let entry = docsByOrg.get(key);
+    if (!entry) {
+      entry = { total: 0, approved: 0, pending: 0, rejected: 0 };
+      docsByOrg.set(key, entry);
+    }
+    entry.total += 1;
+    if (d.reviewStatus === 'approved') entry.approved += 1;
+    else if (d.reviewStatus === 'rejected') entry.rejected += 1;
+    else entry.pending += 1;
+  }
+
+  const vehicleCountByOrg = new Map<string, number>();
+  for (const v of related.vehicles) {
+    const key = v.organizationId.toString();
+    vehicleCountByOrg.set(key, (vehicleCountByOrg.get(key) ?? 0) + 1);
+  }
+
+  return orgs.map(o => {
+    const id = o._id.toString();
+    const owner = o.ownerAccountId ? ownerById.get(o.ownerAccountId.toString()) : undefined;
+    const branch = branchByOrg.get(id);
+    const services = servicesByOrg.get(id);
+    const doc = docsByOrg.get(id);
+
+    return {
+      id,
+      legalName: o.legalName,
+      displayName: o.displayName,
+      status: o.status,
+      suspensionReason: o.suspensionReason,
+      version: o.version,
+      createdAt: o.createdAt ? o.createdAt.toISOString() : null,
+      updatedAt: o.updatedAt ? o.updatedAt.toISOString() : null,
+      owner: owner
+        ? {
+            id: owner._id.toString(),
+            displayName: owner.displayName,
+            phone: owner.phone ?? null,
+            email: owner.email ?? null,
+            status: owner.status,
+          }
+        : null,
+      branchSummary: {
+        count: branch?.count ?? 0,
+        onlineCount: branch?.onlineCount ?? 0,
+        suspendedCount: branch?.suspendedCount ?? 0,
+        locations: branch ? [...branch.locations] : [],
+      },
+      services: services ? [...services.values()] : [],
+      documentSummary: doc ?? { total: 0, approved: 0, pending: 0, rejected: 0 },
+      vehicleCount: vehicleCountByOrg.get(id) ?? 0,
+    };
+  });
+}
+
 router.get(
   '/admin/providers',
   requireAuth(['admin']),
@@ -1231,15 +1402,28 @@ router.get(
       .limit(query.limit + 1)
       .lean();
     const page = buildCursorPage(rows, query.limit, r => r._id.toString());
+
+    if (page.items.length === 0) {
+      res.status(200).json({ items: [], nextCursor: page.nextCursor, hasMore: page.hasMore });
+      return;
+    }
+
+    const orgIds = page.items.map(o => o._id);
+    const ownerIds = [...new Set(page.items.map(o => o.ownerAccountId?.toString()).filter((x): x is string => Boolean(x)))];
+
+    // Batch-fetch related records in one round-trip to avoid N+1 queries.
+    const [owners, branches, enrollments, docs, vehicles] = await Promise.all([
+      Account.find({ _id: { $in: ownerIds } }).select('displayName phone email status').lean(),
+      Branch.find({ organizationId: { $in: orgIds } }).select('organizationId city state online suspended').lean(),
+      ServiceEnrollment.find({ organizationId: { $in: orgIds } })
+        .select('organizationId category verificationStatus online suspended')
+        .lean(),
+      DocumentSubmission.find({ organizationId: { $in: orgIds } }).select('organizationId reviewStatus').lean(),
+      Vehicle.find({ organizationId: { $in: orgIds } }).select('organizationId').lean(),
+    ]);
+
     res.status(200).json({
-      items: page.items.map(o => ({
-        id: o._id.toString(),
-        legalName: o.legalName,
-        displayName: o.displayName,
-        status: o.status,
-        suspensionReason: o.suspensionReason,
-        version: o.version,
-      })),
+      items: summarizeProviderOrgs(page.items, { owners, branches, enrollments, docs, vehicles }),
       nextCursor: page.nextCursor,
       hasMore: page.hasMore,
     });

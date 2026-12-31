@@ -3,18 +3,21 @@ export type ApiErrorInfo = {
   message: string;
   code?: string;
   requestId?: string;
+  details?: unknown;
 };
 
 export class MobileApiError extends Error {
   readonly status: number;
   readonly code?: string;
   readonly requestId?: string;
+  readonly details?: unknown;
 
   constructor(info: ApiErrorInfo) {
     super(info.message);
     this.status = info.status;
     this.code = info.code;
     this.requestId = info.requestId;
+    this.details = info.details;
   }
 }
 
@@ -53,16 +56,18 @@ export async function mobileApiFetch<T>(
     if (!response.ok) {
       let message = `Request failed (${response.status})`;
       let code: string | undefined;
+      let details: unknown;
       let requestId = response.headers.get('x-request-id') ?? undefined;
       try {
-        const body = (await response.json()) as { error?: string; code?: string; requestId?: string };
+        const body = (await response.json()) as { error?: string; code?: string; requestId?: string; details?: unknown };
         if (body.error) message = body.error;
         code = body.code;
+        details = body.details;
         requestId = body.requestId ?? requestId;
       } catch {
         // keep default message
       }
-      throw new MobileApiError({ status: response.status, message, code, requestId });
+      throw new MobileApiError({ status: response.status, message, code, requestId, details });
     }
 
     if (response.status === 204 || response.headers.get('content-length') === '0') {
@@ -80,10 +85,14 @@ export type OtpSessionResponse = {
   session: { id: string; token: string; expiresAt: string };
 };
 
-export function requestOtpChallenge(context: 'patient' | 'partner', phone: string): Promise<OtpChallengeResponse> {
+export function requestOtpChallenge(
+  context: 'patient' | 'partner',
+  phone: string,
+  intent?: 'signin' | 'register',
+): Promise<OtpChallengeResponse> {
   return mobileApiFetch<OtpChallengeResponse>('/api/v1/auth/challenges', {
     method: 'POST',
-    body: JSON.stringify({ context, phone }),
+    body: JSON.stringify({ context, phone, ...(intent ? { intent } : {}) }),
   });
 }
 
@@ -195,16 +204,29 @@ export function changePasswordApi(token: string, currentPassword: string, newPas
   });
 }
 
-export function createProviderOrgApi(token: string, legalName: string, displayName: string) {
+export function createProviderOrgApi(token: string, legalName: string, displayName: string, ownerName?: string) {
+  const trimmedOwner = ownerName?.trim();
   return mobileApiFetch<{ id: string; legalName: string; displayName: string; status: string }>(
     '/api/v1/providers/orgs',
-    { method: 'POST', token, body: JSON.stringify({ legalName, displayName }) },
+    {
+      method: 'POST',
+      token,
+      body: JSON.stringify({ legalName, displayName, ...(trimmedOwner ? { ownerName: trimmedOwner } : {}) }),
+    },
   );
 }
 
 export function fetchPartnerOrgsApi(token: string) {
   return mobileApiFetch<{
-    items: Array<{ id: string; legalName: string; displayName: string; status: string; version: number }>;
+    items: Array<{
+      id: string;
+      legalName: string;
+      displayName: string;
+      status: string;
+      version: number;
+      ownerName?: string | null;
+      ownerPhone?: string | null;
+    }>;
   }>('/api/v1/providers/orgs', { token });
 }
 
@@ -618,7 +640,15 @@ export function fetchJobDetailApi(token: string, jobId: string) {
 
 export function fetchOrgBranchesApi(token: string, orgId: string) {
   return mobileApiFetch<{
-    items: Array<{ id: string; name: string; city: string; online: boolean; suspended: boolean }>;
+    items: Array<{
+      id: string;
+      name: string;
+      city: string;
+      addressLine?: string;
+      postalCode?: string;
+      online: boolean;
+      suspended: boolean;
+    }>;
   }>(`/api/v1/providers/orgs/${orgId}/branches`, { token });
 }
 

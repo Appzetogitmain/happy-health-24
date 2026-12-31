@@ -24,13 +24,14 @@ import {
   fetchOrgBranchesApi,
   fetchPartnerOrgsApi,
   isMobileApiConfigured,
+  logoutMobileSession,
   MobileApiError,
   requestOtpChallenge,
   verifyOtpSession,
 } from '@core/api';
 import { cleanPhone, isPhone } from '@core/rules';
 import { formatPhoneDisplay } from '../../components/PartnerUI';
-import { ArrowRight, Building2, Eye, EyeOff, Lock, MapPin, Phone, ShieldCheck, User } from '../../components/icons';
+import { ArrowRight, Building2, CircleAlert, CircleX, Clock4, Eye, EyeOff, Lock, MapPin, Phone, ShieldCheck, User } from '../../components/icons';
 import { LOGIN_CHECKS, SAMPLE_PARTNER } from '../../config/loginChecks';
 import { initial, useStore } from '../../lib/store';
 import { AnimatedWaves } from './AnimatedWaves';
@@ -43,6 +44,34 @@ import './hindi';
 
 type Mode = 'signin' | 'register';
 type Step = 'form' | 'otp';
+type AuthNotice = { tone: 'info' | 'pending' | 'error'; title?: string; message: string };
+
+const PENDING_NOTICE: AuthNotice = {
+  tone: 'pending',
+  title: 'Request under review',
+  message: 'Your partner request is under review by our admin team. You can sign in once approved.',
+};
+
+const SUSPENDED_NOTICE: AuthNotice = {
+  tone: 'error',
+  title: 'Account rejected or suspended',
+  message: 'Your partner account has been rejected or suspended. Please contact support.',
+};
+
+function noticeForAuthError(err: MobileApiError): AuthNotice {
+  const reason =
+    err.details && typeof err.details === 'object' && 'reason' in err.details
+      ? String((err.details as { reason?: unknown }).reason ?? '')
+      : '';
+  const msg = err.message.toLowerCase();
+  if (reason === 'PARTNER_PENDING_APPROVAL' || (err.status === 403 && /pending|under review|approval/.test(msg))) {
+    return PENDING_NOTICE;
+  }
+  if (reason === 'PARTNER_SUSPENDED' || (err.status === 403 && /suspend|reject/.test(msg))) {
+    return SUSPENDED_NOTICE;
+  }
+  return { tone: err.status === 403 ? 'error' : 'info', message: err.message };
+}
 /** The details the Partner app has always asked for when registering. */
 const BLANK = { name: '', owner: '', city: 'VADODARA', address: '', pincode: '' };
 
@@ -143,7 +172,7 @@ export function UserAuthScreen() {
   const [returned, setReturned] = useState(false);
 
   const [mode, setMode] = useState<Mode>('signin');
-  const [notice, setNotice] = useState('');
+  const [notice, setNotice] = useState<AuthNotice | null>(null);
   const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -193,9 +222,9 @@ export function UserAuthScreen() {
     return () => sub.remove();
   }, [step]);
 
-  const switchTo = (next: Mode, why = '') => {
+  const switchTo = (next: Mode, why: AuthNotice | string | null = null) => {
     setMode(next);
-    setNotice(why);
+    setNotice(typeof why === 'string' ? (why ? { tone: 'info', message: why } : null) : why);
     setTried(false);
   };
 
@@ -207,13 +236,30 @@ export function UserAuthScreen() {
         return;
       }
       try {
-        const res = await requestOtpChallenge('partner', phone);
+        const res = await requestOtpChallenge('partner', phone, mode);
         setChallengeId(res.challengeId);
-        setNotice('');
+        setNotice(null);
         Keyboard.dismiss();
         setStep('otp');
       } catch (err) {
-        setNotice(err instanceof MobileApiError ? err.message : 'Unable to send code. Check your connection.');
+        if (err instanceof MobileApiError) {
+          if (err.status === 404 && !registering) {
+            switchTo('register', err.message);
+            return;
+          }
+          if (err.status === 409 && registering) {
+            switchTo('signin', err.message);
+            return;
+          }
+          const nextNotice = noticeForAuthError(err);
+          if (err.status === 403 && registering) {
+            switchTo('signin', nextNotice);
+            return;
+          }
+          setNotice(nextNotice);
+        } else {
+          setNotice({ tone: 'error', message: 'Unable to send code. Check your connection.' });
+        }
       }
       return;
     }
@@ -247,13 +293,26 @@ export function UserAuthScreen() {
   const openDashboard = async (code: string) => {
     let authToken: string | undefined;
     let accountId: string | undefined;
+    let accountDisplayName = '';
+    let accountPhone: string | null = null;
     if (isMobileApiConfigured()) {
       if (!challengeId) {
         throw new Error('Verification session expired. Request a new code.');
       }
-      const res = await verifyOtpSession(challengeId, code);
-      authToken = res.session.token;
-      accountId = res.account.id;
+      try {
+        const res = await verifyOtpSession(challengeId, code);
+        authToken = res.session.token;
+        accountId = res.account.id;
+        accountDisplayName = res.account.displayName ?? '';
+        accountPhone = res.account.phone ?? null;
+      } catch (err) {
+        if (err instanceof MobileApiError && err.status === 403) {
+          setStep('form');
+          switchTo('signin', noticeForAuthError(err));
+          return;
+        }
+        throw err;
+      }
     }
     Keyboard.dismiss();
     const sample = SAMPLE_PARTNER.business;
@@ -267,10 +326,12 @@ export function UserAuthScreen() {
     const isServer = isMobileApiConfigured();
     let organizationId: string | undefined;
     let activeBranchId: string | undefined;
-    let hydratedOrg: { name: string; approved: boolean } | undefined;
+    let hydratedOrg:
+      | { name: string; owner: string; city: string; address: string; pincode: string; phone: string | null; approved: boolean }
+      | undefined;
     if (isServer && authToken) {
       if (registering) {
-        const org = await createProviderOrgApi(authToken, business.name, business.name);
+        const org = await createProviderOrgApi(authToken, business.name, business.name, business.owner);
         organizationId = org.id;
         try {
           const branch = await createOrgBranchApi(authToken, org.id, {
@@ -287,38 +348,48 @@ export function UserAuthScreen() {
             await createEnrollmentApi(authToken, org.id, { branchId: branch.id, category: cat }).catch(() => {});
           }
         } catch {
-          // Partner can finish creating branches/enrollments inside the app.
+          // Partner can finish creating branches/enrollments once approved.
         }
+        // Revoke the temporary onboarding session; partner cannot sign in until approved.
+        await logoutMobileSession(authToken).catch(() => {});
+        setStep('form');
+        switchTo('signin', {
+          tone: 'pending',
+          title: 'Registration submitted',
+          message: 'Your partner request is under review by our admin team. You can sign in once approved.',
+        });
+        return;
       } else {
         // Hydrate existing org on sign-in, or bootstrap one if local business details exist.
         const orgs = await fetchPartnerOrgsApi(authToken);
         const first = orgs.items[0];
         if (first) {
+          if (first.status !== 'active') {
+            await logoutMobileSession(authToken).catch(() => {});
+            setStep('form');
+            switchTo('signin', first.status === 'draft' ? PENDING_NOTICE : SUSPENDED_NOTICE);
+            return;
+          }
           organizationId = first.id;
+          const branches = await fetchOrgBranchesApi(authToken, first.id).catch(() => ({ items: [] }));
+          const mainBranch = branches.items[0];
+          if (mainBranch) {
+            activeBranchId = mainBranch.id;
+          }
           hydratedOrg = {
             name: first.displayName || first.legalName,
-            approved: first.status === 'active',
+            owner: (first.ownerName ?? '').trim() || accountDisplayName.trim(),
+            city: mainBranch?.city ?? '',
+            address: mainBranch?.addressLine ?? '',
+            pincode: mainBranch?.postalCode ?? '',
+            phone: first.ownerPhone ?? accountPhone,
+            approved: true,
           };
-          const branches = await fetchOrgBranchesApi(authToken, first.id).catch(() => ({ items: [] }));
-          if (branches.items[0]) {
-            activeBranchId = branches.items[0].id;
-          }
-        } else if (state.business?.name) {
-          const org = await createProviderOrgApi(authToken, state.business.name, state.business.name);
-          organizationId = org.id;
-          hydratedOrg = { name: org.displayName || org.legalName, approved: org.status === 'active' };
-          const branch = await createOrgBranchApi(authToken, org.id, {
-            name: `${state.business.name} - Main`,
-            city: state.business.city || 'Vadodara',
-            state: 'Gujarat',
-            postalCode: state.business.pincode || '390007',
-            addressLine: state.business.address || state.business.city || 'Vadodara',
-            serviceAreas: [state.business.pincode || '390007'],
-          }).catch(() => null);
-          if (branch) activeBranchId = branch.id;
         } else {
+          // Never auto-create an org or sign in using stale local business details.
+          await logoutMobileSession(authToken).catch(() => {});
           setStep('form');
-          switchTo('register', 'No business registered for this number yet. Please complete registration.');
+          switchTo('register', 'No partner account is registered with this number. Please register first.');
           return;
         }
       }
@@ -351,20 +422,20 @@ export function UserAuthScreen() {
             organizationId: isServer ? organizationId : (organizationId ?? now.organizationId),
             ...(activeBranchId ? { activeBranchId } : {}),
             role: 'owner',
-            phone: isServer ? now.phone ?? phone : now.phone ?? (phone || SAMPLE_PARTNER.phone),
+            phone: isServer ? phone || hydratedOrg?.phone || accountPhone || '' : now.phone ?? (phone || SAMPLE_PARTNER.phone),
             business: isServer
               ? hydratedOrg
                 ? {
                     name: hydratedOrg.name,
-                    owner: now.business?.owner ?? '',
-                    city: now.business?.city ?? '',
-                    address: now.business?.address ?? '',
-                    pincode: now.business?.pincode ?? '',
-                    photo: now.business?.photo ?? '',
-                    photos: now.business?.photos ?? [],
-                    mapPin: now.business?.mapPin ?? [195, 150],
+                    owner: hydratedOrg.owner,
+                    city: hydratedOrg.city,
+                    address: hydratedOrg.address,
+                    pincode: hydratedOrg.pincode,
+                    photo: now.accountId === accountId ? now.business?.photo ?? '' : '',
+                    photos: now.accountId === accountId ? now.business?.photos ?? [] : [],
+                    mapPin: now.accountId === accountId ? now.business?.mapPin ?? [195, 150] : [195, 150],
                   }
-                : now.business
+                : undefined
               : now.business ?? sample,
             approved: isServer ? (hydratedOrg ? hydratedOrg.approved : now.approved) : true,
           },
@@ -435,7 +506,7 @@ export function UserAuthScreen() {
                 onResend={
                   isMobileApiConfigured()
                     ? async () => {
-                        const res = await requestOtpChallenge('partner', phone);
+                        const res = await requestOtpChallenge('partner', phone, mode);
                         setChallengeId(res.challengeId);
                         return res.challengeId;
                       }
@@ -473,10 +544,51 @@ export function UserAuthScreen() {
                 )}
 
                 {notice ? (
-                  <View style={styles.notice} accessibilityLiveRegion="polite">
-                    <T size={13} weight={600} color={auth.text} style={styles.center}>
-                      {tx(notice)}
-                    </T>
+                  <View
+                    style={[
+                      styles.notice,
+                      notice.tone === 'pending' && styles.noticePending,
+                      notice.tone === 'error' && styles.noticeError,
+                    ]}
+                    accessibilityRole="alert"
+                    accessibilityLiveRegion="assertive">
+                    <View style={styles.noticeRow}>
+                      {notice.tone === 'pending' ? (
+                        <Clock4 size={18} color="#B45309" strokeWidth={2.2} />
+                      ) : notice.tone === 'error' ? (
+                        <CircleX size={18} color="#B91C1C" strokeWidth={2.2} />
+                      ) : (
+                        <CircleAlert size={18} color={auth.teal} strokeWidth={2.2} />
+                      )}
+                      <View style={styles.noticeBody}>
+                        {notice.title ? (
+                          <T
+                            size={13.5}
+                            weight={700}
+                            color={
+                              notice.tone === 'pending'
+                                ? '#92400E'
+                                : notice.tone === 'error'
+                                  ? '#991B1B'
+                                  : auth.text
+                            }>
+                            {tx(notice.title)}
+                          </T>
+                        ) : null}
+                        <T
+                          size={12.5}
+                          weight={500}
+                          color={
+                            notice.tone === 'pending'
+                              ? '#92400E'
+                              : notice.tone === 'error'
+                                ? '#991B1B'
+                                : auth.text
+                          }>
+                          {tx(notice.message)}
+                        </T>
+                      </View>
+                    </View>
                   </View>
                 ) : null}
 
@@ -677,6 +789,23 @@ const styles = StyleSheet.create({
   servicesRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, paddingTop: 2 },
   servicePill: { paddingHorizontal: 10, paddingVertical: 6, borderRadius: 14, backgroundColor: auth.track, borderWidth: 1, borderColor: 'transparent' },
   servicePillOn: { backgroundColor: auth.teal, borderColor: auth.teal },
-  notice: { paddingHorizontal: 16, paddingVertical: 8, borderRadius: 18, backgroundColor: auth.track },
+  notice: {
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 14,
+    backgroundColor: auth.track,
+    borderWidth: 1,
+    borderColor: auth.border,
+  },
+  noticePending: {
+    backgroundColor: '#FEF3C7',
+    borderColor: '#F59E0B',
+  },
+  noticeError: {
+    backgroundColor: '#FEE2E2',
+    borderColor: '#EF4444',
+  },
+  noticeRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
+  noticeBody: { flex: 1, gap: 2 },
   trust: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingTop: 2 },
 });

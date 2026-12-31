@@ -682,7 +682,19 @@ export function Account() {
                   authToken: undefined,
                   accountId: undefined,
                   organizationId: undefined,
-                  activeBranchId: isMobileApiConfigured() ? '' : state.activeBranchId,
+                  ...(isMobileApiConfigured()
+                    ? {
+                        activeBranchId: '',
+                        phone: undefined,
+                        business: undefined,
+                        approved: false,
+                        category: undefined,
+                        selectedCategories: [],
+                        bank: undefined,
+                        submitted: false,
+                        agreementAcceptedAt: undefined,
+                      }
+                    : {}),
                 }));
                 router.replace('/');
               }}

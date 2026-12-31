@@ -72,7 +72,9 @@ export function AdminRoutes() {
         <Route element={<ProtectedAdminShell />}>
           <Route index element={<RoleGuard section="dashboard" element={<DashboardPage />} />} />
           <Route path="verification" element={<RoleGuard section="verification" element={<VerificationPage />} />} />
-          <Route path="partners" element={<RoleGuard section="partners" element={<PartnersPage />} />} />
+          <Route path="partners" element={<RoleGuard section="partners" element={<PartnersPage key="all" mode="all" />} />} />
+          <Route path="partners/active" element={<RoleGuard section="partners" element={<PartnersPage key="active" mode="active" />} />} />
+          <Route path="partners/pending" element={<RoleGuard section="partners" element={<PartnersPage key="pending" mode="pending" />} />} />
           <Route path="partners/:id" element={<RoleGuard demoOnly section="partners" element={<PartnerDetailPage />} />} />
           <Route path="branches/:id" element={<RoleGuard demoOnly section="partners" element={<BranchDetailPage />} />} />
           <Route path="riders" element={<RoleGuard section="riders" element={<RidersPage />} />} />
