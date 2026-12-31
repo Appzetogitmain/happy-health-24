@@ -55,9 +55,9 @@ it('runs fast splash -> login -> register -> otp -> dashboard service selection 
   await press('Create account');
 
   // A wrong code is refused; a pasted right one opens the dashboard.
-  await type('Code digit 1 of 4', '9999');
+  await type('Code digit 1 of 6', '999999');
   screen.getByText('That code is not correct. Try again.');
-  await type('Code digit 1 of 4', '1234');
+  await type('Code digit 1 of 6', '123456');
 
   // Partner chooses their service on the dashboard, then enters service-specific details.
   await screen.findByText('Choose the services you provide');
@@ -97,7 +97,7 @@ it('signs a registered number in with number and code only, also after logging o
   await screen.findByText('Welcome back');
   await type('Mobile number', '9825055512');
   await press('Get code');
-  await type('Code digit 1 of 4', '1234');
+  await type('Code digit 1 of 6', '123456');
   await screen.findByText('Choose the services you provide');
 }, 60000);
 
@@ -111,7 +111,7 @@ it.each([
   await fireEvent.press(screen.getByRole('radio', { name: tab }));
   await type('Mobile number', '123');
   await press(button);
-  await type('Code digit 1 of 4', '9876');
+  await type('Code digit 1 of 6', '987654');
   await screen.findByText('Choose the services you provide');
 }, 60000);
 

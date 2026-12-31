@@ -1,0 +1,67 @@
+{
+  "project_info": {
+    "project_number": "1022525800497",
+    "project_id": "happy-health-24",
+    "storage_bucket": "happy-health-24.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:1022525800497:android:419ffb0e8b6f83609fd510",
+        "android_client_info": {
+          "package_name": "com.happyhealth.partner"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDdnDyBSP2SVSOulBKeO1GLJ8tKB95q_So"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:1022525800497:android:324edbeefae71b699fd510",
+        "android_client_info": {
+          "package_name": "com.happyhealth.rider"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDdnDyBSP2SVSOulBKeO1GLJ8tKB95q_So"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:1022525800497:android:8a81d2aa46088bc49fd510",
+        "android_client_info": {
+          "package_name": "com.happyhealth.user"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDdnDyBSP2SVSOulBKeO1GLJ8tKB95q_So"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

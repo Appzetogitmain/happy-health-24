@@ -7,6 +7,8 @@ import { Choices, Empty, FilterBar, SearchBox, Segments } from '@shared/componen
 import { notify } from '@shared/components/Toast';
 import { useTx } from '@shared/i18n';
 import { CabLinks, openMap } from '../components/Places';
+import { isUserApiConfigured } from '../lib/api';
+import { ServerEmptyState } from '../components/ServerUnavailable';
 import { demoOnly, Screen } from '../components/Screen';
 import { findHospitals, hospitalKinds, hospitalList, HOSPITAL_NOTICE, LAST_UPDATED, PMJAY_NOTICE, type Hospital } from '../data/directory';
 
@@ -88,6 +90,17 @@ export function PmjayScreen() {
   const [text, setText] = useState('');
   const [district, setDistrict] = useState<string>();
   const [care, setCare] = useState<string>();
+  if (isUserApiConfigured()) {
+    return (
+      <Screen title={tx('PM-JAY hospitals')}>
+        <ServerEmptyState
+          image="monitor"
+          title="Hospital directory is not live yet"
+          text="Verified PM-JAY hospital directory imports arrive in a later release phase (F1)."
+        />
+      </Screen>
+    );
+  }
   const all = hospitalList.filter(x => x.pmjay);
   const list = findHospitals(all, text, { district, care });
   return (
@@ -126,6 +139,17 @@ export function HospitalsScreen() {
   const [text, setText] = useState('');
   const [care, setCare] = useState<string[]>([]);
   const [district, setDistrict] = useState<string>();
+  if (isUserApiConfigured()) {
+    return (
+      <Screen title={tx('Hospitals')}>
+        <ServerEmptyState
+          image="monitor"
+          title="Hospital directory is not live yet"
+          text="Verified hospital listings arrive in a later release phase (F1)."
+        />
+      </Screen>
+    );
+  }
   const kinds = [undefined, ...hospitalKinds];
   const list = findHospitals(hospitalList, text, { kind: kinds[tab], care: care[0], district });
   return (

@@ -3,10 +3,14 @@ import { useState, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { DataTable, PageHeader, SplitDrawer, StatusBadge, formatInr, type Column } from '../components/ui';
 import { useAdmin } from '../store/adminStore';
+import { LiveCatalogView } from './LiveAdminViews';
 import type { CatalogSpecialty, CustomServiceCategory, LabTestItem } from '../types';
 
 export function CatalogPage() {
-  const { state, updateState, logAction } = useAdmin();
+  const { authMode, state, updateState, logAction } = useAdmin();
+  if (authMode === 'server') {
+    return <LiveCatalogView />;
+  }
   const [params] = useSearchParams();
   const requestedTab = params.get('tab');
   const [tab, setTab] = useState<'specialties' | 'lab' | 'quick' | 'builder'>(requestedTab === 'lab' || requestedTab === 'quick' || requestedTab === 'builder' ? requestedTab : 'specialties');

@@ -87,6 +87,8 @@ import {
   type Doctor,
   type Mode,
 } from '../data/catalog';
+import { fetchOfferings, isUserApiConfigured, type LiveOffering } from '../lib/api';
+import { LiveBookingSheet } from '../components/LiveBookingSheet';
 import { useNav, type ScreenProps } from '../navigation/routes';
 import {
   billTotal,
@@ -180,13 +182,70 @@ const PAGE = 15;
 export function DoctorListScreen({ route }: ScreenProps<'DoctorList'>) {
   const nav = useNav();
   const tx = useTx();
+  const isServer = isUserApiConfigured();
   const { speciality, mode } = route.params ?? {};
   const [filters, setFilters] = useState<Filter[]>(mode === 'video' || mode === 'home' ? [mode] : []);
   const [text, setText] = useState('');
   const [limit, setLimit] = useState(PAGE);
+  const [liveDoctors, setLiveDoctors] = useState<LiveOffering[]>([]);
+  const [selectedOffering, setSelectedOffering] = useState<LiveOffering | null>(null);
+  const [loadingLive, setLoadingLive] = useState(isServer);
+  useEffect(() => {
+    if (!isServer) return;
+    setLoadingLive(true);
+    fetchOfferings('doctor')
+      .then(res => setLiveDoctors(res.items))
+      .catch(() => setLiveDoctors([]))
+      .finally(() => setLoadingLive(false));
+  }, [isServer]);
   const list = useMemo(() => filterDoctors(speciality, filters, text), [speciality, filters, text]);
   const title = speciality ? specialityOf(speciality).doctor : mode ? visitNames[mode] : 'Doctors';
   const free = nextFree('clinic');
+
+  if (isServer) {
+    const shown = text.trim()
+      ? liveDoctors.filter(d => `${d.title} ${d.orgDisplayName ?? ''}`.toLowerCase().includes(text.trim().toLowerCase()))
+      : liveDoctors;
+    return (
+      <Screen
+        title={tx(title)}
+        top={<SearchBox value={text} onChange={setText} placeholder={tx('Search doctors')} />}>
+        {loadingLive ? (
+          <Section><T color={colors.sub}>{tx('Loading doctors...')}</T></Section>
+        ) : shown.length === 0 ? (
+          <Section>
+            <Empty
+              image="doctors"
+              title={tx('No doctors available yet')}
+              text={tx('Once providers are approved on the server, they will appear here.')}
+            />
+          </Section>
+        ) : (
+          <Section>
+            {shown.map((d, i) => (
+              <Item
+                key={d.id}
+                first={i === 0}
+                left={<ServiceImage name="doctors" box={48} />}
+                title={d.title}
+                text={`${d.orgDisplayName ?? tx('Approved clinic')} · ₹${Math.round(d.priceMinor / 100)}${d.availableSlotsCount !== null ? ` · ${d.availableSlotsCount} slots` : ''}`}
+                right={<T weight={700} color={colors.link}>{tx('Book')}</T>}
+                onPress={() => setSelectedOffering(d)}
+              />
+            ))}
+          </Section>
+        )}
+        <LiveBookingSheet
+          offering={selectedOffering}
+          onClose={() => setSelectedOffering(null)}
+          onBooked={() => {
+            setSelectedOffering(null);
+            nav.navigate('Main', { screen: 'bookings' });
+          }}
+        />
+      </Screen>
+    );
+  }
 
   return (
     <Screen

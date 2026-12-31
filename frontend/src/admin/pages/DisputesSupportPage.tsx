@@ -2,11 +2,15 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { DataTable, PageHeader, ReasonModal, SplitDrawer, StatusBadge, formatInr, type Column } from '../components/ui';
 import { useAdmin } from '../store/adminStore';
+import { LiveDisputesView } from './LiveAdminViews';
 import { processDemoDeletion, resolveDemoDispute } from '../store/demoRules';
 import type { DeletionRequest, DisputeTicket, ReviewModerationItem, SupportTicket } from '../types';
 
 export function DisputesSupportPage() {
-  const { auth, state, updateState, logAction } = useAdmin();
+  const { auth, authMode, state, updateState, logAction } = useAdmin();
+  if (authMode === 'server') {
+    return <LiveDisputesView />;
+  }
   const [tab, setTab] = useState<'disputes' | 'support' | 'reviews' | 'deletions'>('disputes');
   const [selectedDisputeId, setSelectedDisputeId] = useState<string | null>(null);
   const [decision, setDecision] = useState<'refund' | 'release' | null>(null);

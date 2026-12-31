@@ -18,7 +18,7 @@ export type RootStack = {
   Intro: undefined;
   Login: undefined;
   EmailLogin: undefined;
-  Otp: { phone: string };
+  Otp: { phone: string; challengeId?: string };
   Consent: undefined;
   ProfileSetup: { edit?: boolean } | undefined;
   Permissions: undefined;

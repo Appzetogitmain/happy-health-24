@@ -6,6 +6,8 @@ import { Button, Divider, Note, Row, Section, SectionTitle, T, Tag, Toggle } fro
 import { Card, Choices, IconBox, Slot } from '@shared/components/blocks';
 import { notify } from '@shared/components/Toast';
 import { CalendarClock, CalendarOff } from '../../components/icons';
+import { isMobileApiConfigured } from '@core/api';
+import { LiveSchedule } from '../onboarding/LivePartnerSetup';
 import { PartnerScreen } from '../../components/PartnerUI';
 import { useStore } from '../../lib/store';
 
@@ -13,6 +15,11 @@ const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] as const;
 const SLOT_LENGTHS = ['10', '15', '20', '30'] as const;
 
 export function Schedule() {
+  const { state } = useStore();
+  return isMobileApiConfigured() && state.authToken ? <LiveSchedule /> : <DemoSchedule />;
+}
+
+function DemoSchedule() {
   const { state, set } = useStore();
   const tx = useTx();
   const days = state.schedule ?? [];

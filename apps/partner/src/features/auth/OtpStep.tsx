@@ -18,14 +18,18 @@ export function OtpStep({
   phone,
   demo,
   still,
+  challengeId,
   onBack,
+  onResend,
   onVerified,
 }: {
   phone: string;
   demo: boolean;
   still: boolean;
+  challengeId?: string;
   onBack: () => void;
-  onVerified: () => void;
+  onResend?: () => Promise<string | void>;
+  onVerified: (code: string) => void | Promise<void>;
 }) {
   const tx = useTx();
   const [digits, setDigits] = useState(EMPTY);
@@ -43,14 +47,30 @@ export function OtpStep({
     return () => clearTimeout(timer);
   }, [left]);
 
-  const verify = (code: string) => {
+  const verify = async (code: string) => {
+    if (challengeId) {
+      if (code.length < EMPTY.length) {
+        shake();
+        setError(tx('Enter the 6-digit code'));
+        return;
+      }
+      try {
+        await onVerified(code);
+      } catch (err) {
+        shake();
+        setError(err instanceof Error ? err.message : tx('That code is not correct. Try again.'));
+        setDigits(EMPTY);
+        boxes.current[0]?.focus();
+      }
+      return;
+    }
     if (!LOGIN_CHECKS || code === DEMO_OTP) {
-      onVerified();
+      await onVerified(code);
       return;
     }
     shake();
     if (code.length < EMPTY.length) {
-      setError(tx('Enter the 4-digit code'));
+      setError(tx('Enter the 6-digit code'));
       return;
     }
     setError(tx('That code is not correct. Try again.'));
@@ -124,7 +144,7 @@ export function OtpStep({
             autoComplete={i === 0 ? 'sms-otp' : 'off'}
             textContentType={i === 0 ? 'oneTimeCode' : 'none'}
             maxFontSizeMultiplier={1.2}
-            accessibilityLabel={tx('Code digit {{n}} of 4', { n: i + 1 })}
+            accessibilityLabel={tx('Code digit {{n}} of 6', { n: i + 1 })}
             style={[styles.box, !!digit && styles.boxFull, !!error && styles.boxBad, focused === i && styles.boxFull]}
           />
         ))}
@@ -142,7 +162,15 @@ export function OtpStep({
           <Pressable
             hitSlop={14}
             accessibilityRole="button"
-            onPress={() => {
+            onPress={async () => {
+              if (onResend) {
+                try {
+                  await onResend();
+                } catch (err) {
+                  setError(err instanceof Error ? err.message : tx('Could not resend code.'));
+                  return;
+                }
+              }
               setDigits(EMPTY);
               setError('');
               setLeft(RESEND_SECONDS);
@@ -170,10 +198,10 @@ const styles = StyleSheet.create({
   stack: { gap: 18 },
   head: { alignItems: 'center', gap: 6 },
   line: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 8 },
-  boxes: { flexDirection: 'row', justifyContent: 'center', gap: 12 },
+  boxes: { flexDirection: 'row', justifyContent: 'center', gap: 8 },
   box: {
-    width: 58,
-    height: 62,
+    width: 44,
+    height: 56,
     padding: 0,
     borderRadius: 18,
     borderWidth: 1.5,

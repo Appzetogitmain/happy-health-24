@@ -341,23 +341,79 @@ export async function authenticateRider(loginIdInput: string, password: string):
   const apiUrl = process.env.EXPO_PUBLIC_API_URL;
 
   if (apiUrl) {
+    // Fail closed when a backend URL is configured: never fall back to local dummy auth or sample jobs.
+    if (!id || !password) {
+      return {
+        ok: false,
+        code: 'INVALID_CREDENTIALS',
+        message: 'Please enter both Email / Login ID and password.',
+      };
+    }
     try {
-      const res = await fetch(`${apiUrl}/api/v1/rider/auth/login`, {
+      const res = await fetch(`${apiUrl.replace(/\/+$/, '')}/api/v1/rider/auth/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ loginId: loginIdInput.trim(), password }),
       });
-      if (res.ok) {
-        const data = (await res.json()) as { session: RiderSession; jobs?: Job[] };
-        await saveAuthToken(data.session.token);
-        const jobs = data.jobs ?? roles[data.session.assignedRole].jobs;
-        return { ok: true, session: data.session, jobs };
+      if (!res.ok) {
+        if (res.status === 401 || res.status === 403) {
+          return {
+            ok: false,
+            code: 'INVALID_CREDENTIALS',
+            message: 'Invalid Login ID or password. Check credentials issued by your Partner.',
+          };
+        }
+        return {
+          ok: false,
+          code: 'INVALID_CREDENTIALS',
+          message: `Sign-in failed (${res.status}). Please try again.`,
+        };
       }
-      if (res.status === 401) {
-        return { ok: false, code: 'INVALID_CREDENTIALS', message: 'Invalid Login ID or password. Check credentials issued by your Partner.' };
+      const data = (await res.json()) as {
+        account?: {
+          id: string;
+          email: string | null;
+          phone: string | null;
+          username: string | null;
+          displayName: string;
+          status: string;
+          permissions: string[];
+        };
+        memberships?: Array<{ organizationId: string; role: string }>;
+        session?: { id: string; token?: string; expiresAt: string };
+        jobs?: Job[];
+      };
+      if (!data.account || !data.session?.token) {
+        return {
+          ok: false,
+          code: 'INVALID_CREDENTIALS',
+          message: 'Server returned an invalid session response.',
+        };
       }
+      const primaryOrg = data.memberships?.[0]?.organizationId ?? '';
+      const session: RiderSession = {
+        token: data.session.token,
+        expiresAt: Date.parse(data.session.expiresAt) || Date.now() + 12 * 60 * 60 * 1000,
+        riderId: data.account.id,
+        partnerId: primaryOrg,
+        partnerName: '',
+        loginId: data.account.username ?? data.account.email ?? loginIdInput.trim(),
+        name: data.account.displayName || loginIdInput.trim(),
+        phone: data.account.phone ?? '',
+        email: data.account.email ?? '',
+        assignedRole: 'delivery',
+        assignedCategory: 'pharmacy-delivery',
+        permissions: data.account.permissions ?? [],
+        accountStatus: data.account.status === 'active' ? 'active' : 'suspended',
+      };
+      await saveAuthToken(session.token);
+      return { ok: true, session, jobs: Array.isArray(data.jobs) ? data.jobs : [] };
     } catch {
-      // Fall back to local directory if backend is unreachable in dev/demo mode
+      return {
+        ok: false,
+        code: 'INVALID_CREDENTIALS',
+        message: 'Unable to reach the server. Check your connection and try again.',
+      };
     }
   }
 

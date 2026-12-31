@@ -3,11 +3,15 @@ import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { DataTable, PageHeader, ReasonModal, StatusBadge, formatInr, type Column } from '../components/ui';
 import { useAdmin } from '../store/adminStore';
+import { LiveEmptyDirectoryView } from './LiveAdminViews';
 import { previewDirectoryCsv } from '../store/directoryCsv';
 import type { BloodBankItem, DirectoryEntry, ResaleListing } from '../types';
 
 export function DirectoriesAndBloodPage() {
-  const { state, updateState, logAction } = useAdmin();
+  const { authMode, state, updateState, logAction } = useAdmin();
+  if (authMode === 'server') {
+    return <LiveEmptyDirectoryView title="Directories & blood banks" />;
+  }
   const [params] = useSearchParams();
   const requestedTab = params.get('tab');
   const [tab, setTab] = useState<'directories' | 'mediclaim' | 'blood' | 'resale'>(requestedTab === 'blood' || requestedTab === 'resale' ? requestedTab : 'directories');

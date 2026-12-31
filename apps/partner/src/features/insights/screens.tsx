@@ -7,6 +7,7 @@ import { colors, isDark, themed } from '@shared/theme';
 import { PageBar } from '@shared/components/PageBar';
 import { Row, T } from '@shared/components/ui';
 import { notify } from '@shared/components/Toast';
+import { isMobileApiConfigured } from '@core/api';
 import { inr } from '@core/rules';
 import {
   ArrowLeft,
@@ -251,6 +252,26 @@ export function Insights() {
   const effectiveMetric: MetricMode = isOwner ? metric : 'orders';
   const snap = useMemo(() => buildInsightsSnapshot(state, period), [state, period]);
   const selectedId = selectedPointByPeriod[period];
+
+  if (isMobileApiConfigured()) {
+    return (
+      <View style={{ flex: 1, backgroundColor: colors.bg }}>
+        <PageBar />
+        <View style={{ paddingTop: insets.top + 12, paddingHorizontal: 16, paddingBottom: 12, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+          <Pressable onPress={() => router.back()} accessibilityRole="button" accessibilityLabel={tx('Back')}>
+            <ArrowLeft size={22} color={colors.ink} />
+          </Pressable>
+          <T size={18} weight={700}>{tx('Business Insights')}</T>
+        </View>
+        <View style={{ padding: 20, gap: 8 }}>
+          <T size={15} weight={700}>{tx('No live analytics yet')}</T>
+          <T size={13} color={colors.sub}>
+            {tx('Sample time-series charts are disabled in server mode. Insights will populate from committed bookings and ledger entries.')}
+          </T>
+        </View>
+      </View>
+    );
+  }
 
   const handleSelectPoint = useCallback(
     (id: string) => setSelectedPointByPeriod(prev => ({ ...prev, [period]: id })),

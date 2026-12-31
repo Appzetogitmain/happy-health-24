@@ -3,10 +3,14 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { DataTable, PageHeader, ReasonModal, SplitDrawer, StatusBadge, formatInr, type Column } from '../components/ui';
 import { useAdmin } from '../store/adminStore';
+import { LiveConciergeView, LiveEscalationsView, LiveTripsView } from './LiveAdminViews';
 import type { ConciergeRequest, EscalationReport, LiveTrip } from '../types';
 
 export function ConciergePage() {
-  const { auth, state, updateState, logAction } = useAdmin();
+  const { auth, authMode, state, updateState, logAction } = useAdmin();
+  if (authMode === 'server') {
+    return <LiveConciergeView />;
+  }
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [itemName, setItemName] = useState('');
   const [itemPrice, setItemPrice] = useState('');
@@ -209,7 +213,10 @@ export function ConciergePage() {
 }
 
 export function LiveTripsPage() {
-  const { state, updateState, logAction } = useAdmin();
+  const { authMode, state, updateState, logAction } = useAdmin();
+  if (authMode === 'server') {
+    return <LiveTripsView />;
+  }
   const [noAcceptTrip, setNoAcceptTrip] = useState<LiveTrip | null>(null);
 
   const advanceTrip = (trip: LiveTrip) => {
@@ -294,7 +301,10 @@ export function LiveTripsPage() {
 }
 
 export function EscalationsPage() {
-  const { auth, state, updateState, logAction } = useAdmin();
+  const { auth, authMode, state, updateState, logAction } = useAdmin();
+  if (authMode === 'server') {
+    return <LiveEscalationsView />;
+  }
   const [actionTarget, setActionTarget] = useState<EscalationReport | null>(null);
 
   const reviewEscalation = (item: EscalationReport, reason: string) => {

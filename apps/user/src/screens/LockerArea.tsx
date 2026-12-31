@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Alert, Image, Pressable, View } from 'react-native';
 import { PageBar } from '@shared/components/PageBar';
 import { useIsFocused } from '@react-navigation/native';
@@ -24,6 +24,7 @@ import {
   type HealthRecord,
   type RecordType,
 } from '../store/demo';
+import { fetchPatients, fetchRecords, isUserApiConfigured } from '../lib/api';
 import { useSession } from '../store/session';
 import { ageOn, isoDay, longDate, shortDate } from '../utils/format';
 
@@ -144,6 +145,56 @@ export function LockerTab() {
   const tx = useTx();
   const focused = useIsFocused();
   const { unlocked } = useDemo();
+  const { session } = useSession();
+  const isServer = isUserApiConfigured();
+  const [liveRecords, setLiveRecords] = useState<Array<{ id: string; title: string; recordType: string; reviewStatus: string; version: number }>>([]);
+  const [loading, setLoading] = useState(isServer);
+
+  useEffect(() => {
+    if (!isServer || !focused || !session.authToken) {
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
+    fetchPatients(session.authToken)
+      .then(async p => {
+        const self = p.items.find(x => x.kind === 'self');
+        if (!self) {
+          setLiveRecords([]);
+          return;
+        }
+        const recs = await fetchRecords(session.authToken!, self.id);
+        setLiveRecords(recs.items);
+      })
+      .catch(() => setLiveRecords([]))
+      .finally(() => setLoading(false));
+  }, [isServer, focused, session.authToken]);
+
+  if (isServer) {
+    return (
+      <Page header={<TabHeader title={tx('Health Locker')} />}>
+        {focused ? <PageBar /> : null}
+        <Section>
+          {loading ? (
+            <T color={colors.sub}>{tx('Loading records...')}</T>
+          ) : liveRecords.length === 0 ? (
+            <Empty image="locker" title={tx('No health records yet')} text={tx('Prescriptions, lab reports, and uploaded documents will appear here.')} />
+          ) : (
+            liveRecords.map((r, i) => (
+              <Item
+                key={r.id}
+                first={i === 0}
+                left={<ServiceImage name="clipboard" box={44} />}
+                title={r.title}
+                text={`${r.recordType} · v${r.version} · ${r.reviewStatus}`}
+              />
+            ))
+          )}
+        </Section>
+      </Page>
+    );
+  }
+
   return (
     <>
       {focused ? <PageBar /> : null}

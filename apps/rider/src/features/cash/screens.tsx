@@ -8,6 +8,7 @@ import { Button, Note, Row, Section, SectionTitle, ServiceImage, T, Tag } from '
 import { Empty, Item, KV, Segments } from '@shared/components/blocks';
 import { notify } from '@shared/components/Toast';
 import { Screen } from '@core/kit';
+import { isMobileApiConfigured } from '@core/api';
 import { inr } from '@core/rules';
 import { jobTypes } from '../../job-types/registry';
 import { useStore } from '../../lib/store';
@@ -29,11 +30,16 @@ export function Earnings() {
   const todayOrderEarnings = done.reduce((t, j) => t + j.fee, 0);
   const todayIncentives = done.reduce((t, j) => t + (j.incentive ?? 0), 0);
   const meta = periodMeta[period]!;
+  const isServer = isMobileApiConfigured();
 
-  const orderEarnings = period === 0 ? todayOrderEarnings : Math.round(todayOrderEarnings * meta.multiplier + meta.baseOrders * 95);
-  const incentives = period === 0 ? todayIncentives : todayIncentives + meta.baseIncentive;
+  // Never multiply earnings or add fake sample orders/incentives in server mode.
+  const orderEarnings =
+    isServer || period === 0
+      ? todayOrderEarnings
+      : Math.round(todayOrderEarnings * meta.multiplier + meta.baseOrders * 95);
+  const incentives = isServer || period === 0 ? todayIncentives : todayIncentives + meta.baseIncentive;
   const totalEarnings = orderEarnings + incentives;
-  const completedCount = done.length + meta.baseOrders;
+  const completedCount = isServer ? done.length : done.length + meta.baseOrders;
 
   return (
     <Screen
@@ -136,6 +142,10 @@ export function Wallet() {
 
   const settleCash = () => {
     if (!state.cash) return;
+    if (isMobileApiConfigured()) {
+      notify(tx('Cash settlement must be confirmed by your Partner hub on the server.'));
+      return;
+    }
     const settledAmount = state.cash;
     const entry = {
       id: `STL-${Math.floor(1000 + Math.random() * 9000)}`,

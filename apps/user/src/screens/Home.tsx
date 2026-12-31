@@ -10,6 +10,7 @@ import { photos } from '@shared/images';
 import { useTx } from '@shared/i18n';
 import { Button, Photo, Rating, Row, Section, SectionTitle, ServiceImage, T } from '@shared/components/ui';
 import { callEmergency } from '../components/Screen';
+import { fetchOfferings, isUserApiConfigured } from '../lib/api';
 import { useDemo } from '../store/demo';
 import { useSos } from '../components/useSos';
 import { availableDoctors, concerns, refill, services } from '../data/home';
@@ -36,7 +37,16 @@ function FullHome() {
   const { width } = useWindowDimensions();
   const [headerBox, setHeaderBox] = useState({ w: 0, h1: 62, h2: 58 });
   const [pickingAddress, setPickingAddress] = useState(false);
+  const [liveDoctors, setLiveDoctors] = useState<Array<{ id: string; title: string; priceMinor: number }>>([]);
+  const isServer = isUserApiConfigured();
   const nav = useNav();
+
+  useEffect(() => {
+    if (!isServer) return;
+    fetchOfferings('doctor')
+      .then(res => setLiveDoctors(res.items.map(i => ({ id: i.id, title: i.title, priceMinor: i.priceMinor }))))
+      .catch(() => setLiveDoctors([]));
+  }, [isServer]);
   const { demo } = useDemo();
   const sos = useSos();
   const alerts = useAlerts();
@@ -169,56 +179,58 @@ function FullHome() {
           </Section>
         ) : null}
 
-        <Section>
-          <ScrollView
-            ref={banner.ref}
-            onScrollBeginDrag={banner.stop}
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            style={styles.bleed}
-            contentContainerStyle={styles.rail}
-            snapToInterval={bannerWidth + 10}
-            decelerationRate="fast">
-            <View style={[styles.banner, { width: bannerWidth, backgroundColor: colors.primary }]}>
-              <View style={styles.bannerText}>
-                <T size={16} weight={700} color={colors.white}>
-                  {t('home.checkup')}
-                </T>
-                <T size={12} color={colors.onDeep}>
-                  {t('home.checkupText')}
-                </T>
-                <Row gap={6}>
-                  <T size={17} weight={800} color={colors.white}>
-                    ₹1,499
+        {!isServer ? (
+          <Section>
+            <ScrollView
+              ref={banner.ref}
+              onScrollBeginDrag={banner.stop}
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              style={styles.bleed}
+              contentContainerStyle={styles.rail}
+              snapToInterval={bannerWidth + 10}
+              decelerationRate="fast">
+              <View style={[styles.banner, { width: bannerWidth, backgroundColor: colors.primary }]}>
+                <View style={styles.bannerText}>
+                  <T size={16} weight={700} color={colors.white}>
+                    {t('home.checkup')}
                   </T>
-                  <T size={12} color={colors.onDeep} style={styles.strike}>
-                    ₹2,999
+                  <T size={12} color={colors.onDeep}>
+                    {t('home.checkupText')}
                   </T>
-                </Row>
-                <Button
-                  small
-                  kind="accent"
-                  title={t('home.bookNow')}
-                  style={styles.bannerButton}
-                  onPress={() => nav.navigate('TestDetail', { id: 'fullbody' })}
-                />
+                  <Row gap={6}>
+                    <T size={17} weight={800} color={colors.white}>
+                      ₹1,499
+                    </T>
+                    <T size={12} color={colors.onDeep} style={styles.strike}>
+                      ₹2,999
+                    </T>
+                  </Row>
+                  <Button
+                    small
+                    kind="accent"
+                    title={t('home.bookNow')}
+                    style={styles.bannerButton}
+                    onPress={() => nav.navigate('TestDetail', { id: 'fullbody' })}
+                  />
+                </View>
+                <Image source={photos.lab} style={styles.bannerImage} resizeMode="cover" />
               </View>
-              <Image source={photos.lab} style={styles.bannerImage} resizeMode="cover" />
-            </View>
-            <View style={[styles.banner, styles.campBanner, { width: bannerWidth }]}>
-              <View style={styles.bannerText}>
-                <T size={16} weight={700} color={colors.onAccent}>
-                  {t('home.camp')}
-                </T>
-                <T size={12} color={colors.onAccent}>
-                  {tx('This Sunday, 9 am, Karelibaug')}
-                </T>
-                <Button small title={t('home.joinCamp')} style={styles.bannerButton} onPress={() => nav.navigate('CampDetail')} />
+              <View style={[styles.banner, styles.campBanner, { width: bannerWidth }]}>
+                <View style={styles.bannerText}>
+                  <T size={16} weight={700} color={colors.onAccent}>
+                    {t('home.camp')}
+                  </T>
+                  <T size={12} color={colors.onAccent}>
+                    {tx('This Sunday, 9 am, Karelibaug')}
+                  </T>
+                  <Button small title={t('home.joinCamp')} style={styles.bannerButton} onPress={() => nav.navigate('CampDetail')} />
+                </View>
+                <Image source={photos.couple} style={styles.bannerImage} resizeMode="cover" />
               </View>
-              <Image source={photos.couple} style={styles.bannerImage} resizeMode="cover" />
-            </View>
-          </ScrollView>
-        </Section>
+            </ScrollView>
+          </Section>
+        ) : null}
 
         <Section>
           <SectionTitle title={t('home.findDoctor')} action={t('home.allServices')} onAction={() => nav.navigate('AllServices')} />
@@ -241,45 +253,67 @@ function FullHome() {
 
         <Section>
           <SectionTitle title={t('home.available')} action={t('common.seeAll')} onAction={() => nav.navigate('DoctorList')} />
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.bleed} contentContainerStyle={styles.rail}>
-            {availableDoctors.map(d => (
-              <Pressable
-                key={d.name}
-                style={styles.doctor}
-                onPress={() => nav.navigate('DoctorProfile', { id: d.id })}
-                accessibilityRole="button"
-                accessibilityLabel={d.name}>
-                <Photo name={d.photo} width={118} height={96} label={d.name} />
-                <T size={12.5} weight={700} numberOfLines={1} style={styles.doctorName}>
-                  {d.name}
-                </T>
-                <T size={11.5} color={colors.sub} numberOfLines={1}>
-                  {t(`home.${d.speciality}`)}
-                </T>
-                <Row gap={5}>
-                  <Rating value={d.rating} />
-                  <T size={11} weight={600} color={colors.good}>
-                    {d.next}
+          {isServer ? (
+            liveDoctors.length === 0 ? (
+              <T size={12.5} color={colors.sub}>
+                {tx('No doctors available yet. Once providers are approved, they will appear here.')}
+              </T>
+            ) : (
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.bleed} contentContainerStyle={styles.rail}>
+                {liveDoctors.map(d => (
+                  <View key={d.id} style={styles.doctor}>
+                    <ServiceImage name="doctors" box={72} />
+                    <T size={12.5} weight={700} numberOfLines={2} style={styles.doctorName}>
+                      {d.title}
+                    </T>
+                    <T weight={700}>₹{Math.round(d.priceMinor / 100)}</T>
+                  </View>
+                ))}
+              </ScrollView>
+            )
+          ) : (
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.bleed} contentContainerStyle={styles.rail}>
+              {availableDoctors.map(d => (
+                <Pressable
+                  key={d.name}
+                  style={styles.doctor}
+                  onPress={() => nav.navigate('DoctorProfile', { id: d.id })}
+                  accessibilityRole="button"
+                  accessibilityLabel={d.name}>
+                  <Photo name={d.photo} width={118} height={96} label={d.name} />
+                  <T size={12.5} weight={700} numberOfLines={1} style={styles.doctorName}>
+                    {d.name}
                   </T>
-                </Row>
-                <T weight={700}>₹{d.fee}</T>
-              </Pressable>
-            ))}
-          </ScrollView>
+                  <T size={11.5} color={colors.sub} numberOfLines={1}>
+                    {t(`home.${d.speciality}`)}
+                  </T>
+                  <Row gap={5}>
+                    <Rating value={d.rating} />
+                    <T size={11} weight={600} color={colors.good}>
+                      {d.next}
+                    </T>
+                  </Row>
+                  <T weight={700}>₹{d.fee}</T>
+                </Pressable>
+              ))}
+            </ScrollView>
+          )}
         </Section>
 
-        <Section>
-          <Row>
-            <ServiceImage name="medicines" box={48} />
-            <View style={styles.fill}>
-              <T weight={700}>{t('home.refill', { medicine: refill.medicine, days: refill.days })}</T>
-              <T size={12} color={colors.sub}>
-                {t('home.refillText')}
-              </T>
-            </View>
-            <Button small kind="outline" title={t('home.reorder')} onPress={() => nav.navigate('Refills')} />
-          </Row>
-        </Section>
+        {!isServer ? (
+          <Section>
+            <Row>
+              <ServiceImage name="medicines" box={48} />
+              <View style={styles.fill}>
+                <T weight={700}>{t('home.refill', { medicine: refill.medicine, days: refill.days })}</T>
+                <T size={12} color={colors.sub}>
+                  {t('home.refillText')}
+                </T>
+              </View>
+              <Button small kind="outline" title={t('home.reorder')} onPress={() => nav.navigate('Refills')} />
+            </Row>
+          </Section>
+        ) : null}
 
         <View style={styles.emergency}>
           <Row gap={6}>
@@ -298,9 +332,11 @@ function FullHome() {
             ))}
           </Row>
         </View>
-        <T size={11.5} color={colors.sub} style={styles.sample}>
-          {t('home.sample')}
-        </T>
+        {!isServer ? (
+          <T size={11.5} color={colors.sub} style={styles.sample}>
+            {t('home.sample')}
+          </T>
+        ) : null}
       </View>
       </ScrollView>
       <AddressPickerSheet visible={pickingAddress} onClose={() => setPickingAddress(false)} />

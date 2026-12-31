@@ -28,6 +28,8 @@ import { Contact, openMap } from '../components/Places';
 import { DemoNext, demoOnly, Missing, Screen } from '../components/Screen';
 import { FileRow, UploadSources } from '../components/Upload';
 import { bloodBanks, bloodGroups, components, donorsFor, NBTC_WARNING, sampleDonors, unitsOf, type BloodGroup } from '../data/directory';
+import { isUserApiConfigured } from '../lib/api';
+import { ServerEmptyState } from '../components/ServerUnavailable';
 import { useNav, type ScreenProps } from '../navigation/routes';
 import { canDonate, changeBooking, donorRestsUntil, useDemo, type FileItem } from '../store/demo';
 import { useSession } from '../store/session';
@@ -42,6 +44,17 @@ export function BloodHomeScreen() {
   const tx = useTx();
   const { demo } = useDemo();
   const [text, setText] = useState('');
+  if (isUserApiConfigured()) {
+    return (
+      <Screen title={tx('Blood bank')}>
+        <ServerEmptyState
+          image="drop"
+          title="Blood bank directory is not live yet"
+          text="Verified licensed blood banks and donor requests arrive in a later release phase (F4)."
+        />
+      </Screen>
+    );
+  }
   const q = text.trim().toLowerCase();
   const list = bloodBanks.filter(b => !q || `${b.name} ${b.address}`.toLowerCase().includes(q));
   const rest = donorRestsUntil(demo.donor);

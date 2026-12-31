@@ -2,7 +2,9 @@ import React, { useState } from 'react';
 import { View } from 'react-native';
 import { useTx } from '@shared/i18n';
 import { colors, space, themed } from '@shared/theme';
-import { Button, Divider, Field, Note, Row, Section, SectionTitle, ServiceImage, T, Tag } from '@shared/components/ui';
+import { Button, Divider, Field, Note, Row, Section, SectionTitle, ServiceImage, T, Tag, Toggle } from '@shared/components/ui';
+import { isMobileApiConfigured, updateVehicleApi } from '@core/api';
+import { LiveFleet } from '../onboarding/LivePartnerSetup';
 import { Card, Choices, KV } from '@shared/components/blocks';
 import { notify } from '@shared/components/Toast';
 import { inr } from '@core/rules';
@@ -21,6 +23,11 @@ const statusMeta: Record<Vehicle['status'], { label: string; tone: 'ok' | 'warn'
 };
 
 export function Fleet() {
+  const { state } = useStore();
+  return isMobileApiConfigured() && state.authToken ? <LiveFleet /> : <DemoFleet />;
+}
+
+function DemoFleet() {
   const { state, set } = useStore();
   const tx = useTx();
   const vehicles = state.vehicles ?? [];
@@ -115,6 +122,26 @@ export function Fleet() {
               <KV k={tx('Base charge')} v={inr(v.base)} />
               <KV k={tx('Per km')} v={inr(v.perKm)} />
               <KV k={tx('Waiting / hour')} v={inr(v.waitingPerHour)} />
+              {isMobileApiConfigured() && state.authToken && state.organizationId ? (
+                <Row gap={8}>
+                  <Toggle
+                    on={v.status !== 'off_duty'}
+                    label={tx('Active status for {{reg}}', { reg: v.reg })}
+                    onChange={next => {
+                      updateVehicleApi(state.authToken!, state.organizationId!, v.id, { active: next })
+                        .then(() => {
+                          set(s => ({
+                            vehicles: (s.vehicles ?? []).map(x =>
+                              x.id === v.id ? { ...x, status: next ? 'available' : 'off_duty' } : x,
+                            ),
+                          }));
+                        })
+                        .catch(() => notify(tx('Could not update vehicle status')));
+                    }}
+                  />
+                  <T size={12} color={colors.sub}>{v.status !== 'off_duty' ? tx('Active') : tx('Off duty')}</T>
+                </Row>
+              ) : null}
             </Card>
           );
         })}

@@ -2,7 +2,11 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 /** One saved object for the whole app. It stands in for the server until the backend exists. */
-export function makeStore<S extends object>(key: string, initial: S) {
+export function makeStore<S extends object>(
+  key: string,
+  initial: S,
+  options?: { sanitizeOnLoad?: (saved: Partial<S>, fallback: S) => S },
+) {
   type Value = { state: S; ready: boolean; set: (change: (s: S) => Partial<S>) => void };
   const Context = createContext<Value | null>(null);
 
@@ -14,7 +18,8 @@ export function makeStore<S extends object>(key: string, initial: S) {
       AsyncStorage.getItem(key)
         .then(text => {
           if (text) {
-            setState({ ...initial, ...JSON.parse(text) });
+            const parsed = JSON.parse(text) as Partial<S>;
+            setState(options?.sanitizeOnLoad ? options.sanitizeOnLoad(parsed, initial) : { ...initial, ...parsed });
           }
         })
         // A damaged save must never stop the app from opening: start fresh.

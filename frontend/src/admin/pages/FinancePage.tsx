@@ -3,12 +3,16 @@ import { useState, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { DataTable, PageHeader, StatusBadge, formatInr, type Column } from '../components/ui';
 import { useAdmin } from '../store/adminStore';
+import { LiveFinanceView } from './LiveAdminViews';
 import { csvCell } from '../store/csv';
 import { processDemoRefund } from '../store/demoRules';
 import type { CodSettlementEntry, InvoiceRecord, RefundRecord, Rider, SettlementRecord } from '../types';
 
 export function FinancePage() {
-  const { state, updateState, logAction } = useAdmin();
+  const { authMode, state, updateState, logAction } = useAdmin();
+  if (authMode === 'server') {
+    return <LiveFinanceView />;
+  }
   const [params] = useSearchParams();
   const requestedTab = params.get('tab');
   const [tab, setTab] = useState<'settlements' | 'rates' | 'cod' | 'refunds' | 'invoices'>(requestedTab === 'cod' || requestedTab === 'refunds' || requestedTab === 'invoices' ? requestedTab : 'settlements');

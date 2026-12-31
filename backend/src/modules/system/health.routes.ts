@@ -1,6 +1,6 @@
 import { Router } from 'express';
-import { getDatabaseState } from '../config/db.js';
-import { env } from '../config/env.js';
+import { getDatabaseState } from '../../config/db.js';
+import { env } from '../../config/env.js';
 
 const router = Router();
 

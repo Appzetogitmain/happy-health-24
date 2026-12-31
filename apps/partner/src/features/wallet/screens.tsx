@@ -2,6 +2,8 @@ import React, { memo, useCallback, useMemo, useState } from 'react';
 import { Pressable, ScrollView, View } from 'react-native';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { isMobileApiConfigured } from '@core/api';
+import { LiveWalletStatements } from '../onboarding/LivePartnerSetup';
 import { useTx } from '@shared/i18n';
 import { colors, isDark, themed } from '@shared/theme';
 import { PageBar } from '@shared/components/PageBar';
@@ -280,6 +282,11 @@ const BatchRow = memo(function BatchRow({
 // ---------------------------------------------------------------- Main Screen
 
 export function Wallet() {
+  const { state } = useStore();
+  return isMobileApiConfigured() && state.authToken ? <LiveWalletStatements /> : <DemoWallet />;
+}
+
+function DemoWallet() {
   const { state, set } = useStore();
   const tx = useTx();
   const insets = useSafeAreaInsets();
