@@ -16,14 +16,16 @@ apps/*/android/
 apps/*/ios/
 
 # Secrets: back these up, never commit them
-.env.*.local
+.env
+.env.*
+!.env.example
+!*.env.example
 *.keystore
 !debug.keystore
 *.jks
 keystore.properties
 credentials/
 local.properties
-!.env.example
 
 # Block suspicious init scripts
 /init

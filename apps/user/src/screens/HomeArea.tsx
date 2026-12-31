@@ -56,6 +56,7 @@ import { demoOnly, medicinePicture, Missing, Screen } from '../components/Screen
 import { doctors, medicines, specialityOf, tests } from '../data/catalog';
 import { useSos } from '../components/useSos';
 import { serviceOf } from '../data/services';
+import { cancelCampRegistration, fetchCatalog, isUserApiConfigured } from '../lib/api';
 import { useNav, type ScreenProps } from '../navigation/routes';
 import { billTotal, useDemo, type BillLine } from '../store/demo';
 import { useSession } from '../store/session';
@@ -188,7 +189,43 @@ export function SearchScreen() {
   const nav = useNav();
   const tx = useTx();
   const insets = useSafeAreaInsets();
+  const isServer = isUserApiConfigured();
   const [text, setText] = useState('');
+  const [liveCatalog, setLiveCatalog] = useState<Array<{ id: string; category: string; name: string; description: string }>>([]);
+  useEffect(() => {
+    if (!isServer) return;
+    fetchCatalog()
+      .then(r => setLiveCatalog(r.items))
+      .catch(() => setLiveCatalog([]));
+  }, [isServer]);
+
+  if (isServer) {
+    const q = text.trim().toLowerCase();
+    const matches = q
+      ? liveCatalog.filter(item => `${item.name} ${item.category} ${item.description}`.toLowerCase().includes(q))
+      : liveCatalog;
+    return (
+      <View style={styles.page}>
+        <PageBar />
+        <View style={[styles.searchTop, { paddingTop: insets.top + 5 }]}>
+          <IconButton icon={ArrowLeft} label={tx('Back')} onPress={nav.goBack} />
+          <View style={styles.fill}>
+            <SearchBox autoFocus value={text} onChange={setText} placeholder={tx('Search doctors, medicines, lab tests')} />
+          </View>
+        </View>
+        <ScrollView contentContainerStyle={{ padding: space.gutter, gap: 10 }}>
+          {matches.length === 0 ? (
+            <T color={colors.sub}>{tx('No matching catalog items on the server.')}</T>
+          ) : (
+            matches.map(item => (
+              <Item key={item.id} title={item.name} text={`${item.category} · ${item.description}`} />
+            ))
+          )}
+        </ScrollView>
+      </View>
+    );
+  }
+
   const found = useMemo(() => findAll(text), [text]);
   const q = text.trim().toLowerCase();
   const all = useServiceGroups().flatMap(g => g.items);
@@ -594,6 +631,16 @@ export function CampPassScreen({ route }: ScreenProps<'CampPass'>) {
               style={styles.fill}
               title={tx('Cancel pass')}
               onPress={() => {
+                if (isUserApiConfigured() && session.authToken && b.items?.[1]) {
+                  cancelCampRegistration(session.authToken, b.items[1], b.id)
+                    .then(() => {
+                      set(d => ({ ...d, bookings: d.bookings.map(x => (x.id === b.id ? { ...x, status: 'cancelled' } : x)) }));
+                      notify(tx('Pass cancelled'));
+                      nav.popTo('Main');
+                    })
+                    .catch(() => notify(tx('Could not cancel pass')));
+                  return;
+                }
                 set(d => ({ ...d, bookings: d.bookings.map(x => (x.id === b.id ? { ...x, status: 'cancelled' } : x)) }));
                 notify(tx('Pass cancelled'));
                 nav.popTo('Main');

@@ -22,7 +22,7 @@ Do not pick a tax rate, fee, legal wording, clinical approval, emergency protoco
 | `apps/partner/src/categories/registry.ts`, `apps/partner/src/engines/{flow,money}.ts`, `apps/partner/src/features/`, `apps/partner/src/lib/store.ts` | 17 partner categories, six work flows, category documents, roster, schedules, quotes, fleet, wallet, support, reviews, and promotions. Category switching seeds local work; approval and documents are not shared with admin. |
 | `apps/rider/src/job-types/`, `apps/rider/src/features/`, `apps/rider/src/lib/{store,auth}.ts` | 11 job types, seven step kinds, onboarding, vehicle, cash, navigation, and support. The cash limit is a fixed demo constant; rider jobs and auth are local/mock. |
 | `frontend/src/admin/{AdminRoutes.tsx,types.ts,store/,pages/}`, `frontend/src/App.tsx` | 18 admin route entries are present, counting login and the dashboard index. One localStorage demo store drives them. `/user`, `/partner`, and `/rider` web paths are informational shells. |
-| `backend/src/routes/` | Only health and read-only platform config routes exist. The admin settings page does not update that config. Backend work is outside the confirmed scope. |
+| `backend/src/modules/` | Only health and read-only platform config routes exist. The admin settings page does not update that config. Backend work is outside the confirmed scope. |
 
 The separate `admin_panel_plan.md` open in the IDE described the original UI build. It is useful history, but its route list and completion claims are not the current implementation. `docs/FOLDER-STRUCTURE.md` is a proposed future layout; the actual code remains in `frontend/`, `backend/`, `shared/`, and `apps/`.
 

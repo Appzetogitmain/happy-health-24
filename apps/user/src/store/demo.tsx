@@ -5,6 +5,7 @@ import type { PhotoName, ServiceImageName } from '@shared/images';
 import { medicineOf, shopOf, type Mode } from '../data/catalog';
 import { dosesBefore, type Child } from '../data/vaccines';
 import { clock, inr, isoDay, shortDate } from '../utils/format';
+import { isUserApiConfigured } from '../lib/api';
 import { useSession } from './session';
 
 /**
@@ -145,6 +146,39 @@ export type Demo = {
 /** Patients pay the doctor's fee only. The SOW takes the platform's share from the partner. */
 export const doctorBill = (fee: number): BillLine[] => [['Consultation fee', fee]];
 export const billTotal = (bill: readonly BillLine[]) => bill.reduce((sum, [, n]) => sum + n, 0);
+
+export function emptyDemo(): Demo {
+  return {
+    seq: 1,
+    bookings: [],
+    cart: {},
+    generics: [],
+    shopId: '',
+    rx: null,
+    labCart: [],
+    addresses: [],
+    addressId: '',
+    members: [],
+    bookForEachOther: false,
+    invite: 'open',
+    records: [],
+    shares: [],
+    activity: [],
+    pin: null,
+    refills: {},
+    issues: [],
+    readAlerts: [],
+    children: [],
+    activePerson: 'Myself',
+    textScale: 1,
+    contrast: false,
+    theme: 'light',
+    lowData: false,
+    abha: null,
+    donor: null,
+    listings: [],
+  };
+}
 
 export function seedDemo(now = new Date()): Demo {
   const day = (n: number) => isoDay(n, now);
@@ -614,7 +648,8 @@ const LOCK_AFTER = 60_000;
 
 export function DemoProvider({ children }: { children: React.ReactNode }) {
   const { session, ready } = useSession();
-  const [demo, setDemo] = useState<Demo>(() => seedDemo());
+  const initialData = () => (isUserApiConfigured() ? emptyDemo() : seedDemo());
+  const [demo, setDemo] = useState<Demo>(initialData);
   const [unlocked, setUnlocked] = useState(false);
   const latest = useRef(demo);
   const loaded = useRef(false);
@@ -636,7 +671,18 @@ export function DemoProvider({ children }: { children: React.ReactNode }) {
       .then(text => {
         if (text) {
           const saved = JSON.parse(text) as Demo;
-          set(d => freshen({ ...d, ...saved }));
+          if (isUserApiConfigured()) {
+            // In server mode, drop old cached demo.v2 sample records; keep only display preferences.
+            set(d => ({
+              ...d,
+              textScale: saved.textScale ?? d.textScale,
+              contrast: saved.contrast ?? d.contrast,
+              theme: saved.theme ?? d.theme,
+              lowData: saved.lowData ?? d.lowData,
+            }));
+          } else {
+            set(d => freshen({ ...d, ...saved }));
+          }
         }
       })
       .catch(() => {})
@@ -653,7 +699,7 @@ export function DemoProvider({ children }: { children: React.ReactNode }) {
   // Logging out or deleting the account leaves nothing of this person behind.
   useEffect(() => {
     if (ready && wasIn.current && !session.verified) {
-      set(() => seedDemo());
+      set(() => (isUserApiConfigured() ? emptyDemo() : seedDemo()));
       setUnlocked(false);
     }
     wasIn.current = session.verified;

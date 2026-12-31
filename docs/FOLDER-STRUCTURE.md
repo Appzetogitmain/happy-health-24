@@ -41,8 +41,8 @@ happy-health-24/
 │   ├── partner/         Expo: providers
 │   ├── rider/           Expo: field staff and drivers
 │   ├── web/             React: /user, /partner, /rider portals
-│   ├── admin/           React: staff panel (its own build and domain)
-│   └── api/             Express: REST, sockets, workers
+│   └── admin/           React: staff panel (its own build and domain)
+├── backend/             Express: REST and sockets; workers when needed
 ├── packages/
 │   ├── contracts/       Zod schemas, types, statuses, socket event names
 │   ├── api-client/      Typed API calls, used by apps and web
@@ -165,23 +165,25 @@ A new doorstep category (oxygen, nursing, equipment) is one file in `job-types/`
 
 Background GPS does not work in Expo Go, and neither does remote push on Android. Partner and Rider need a development build from the start.
 
-## 5. Backend (`apps/api`)
+## 5. Backend (`backend`)
 
-A **modular monolith**: one codebase, split by business area, run as three processes that scale separately. Do not start with microservices.
+A **modular monolith**: one codebase split by business area. The implemented layout and module ownership rules are in [`backend/README.md`](../backend/README.md). Realtime is planned but has no active server endpoint yet; add it with its first authenticated event. Add a worker process when background jobs arrive. The map below is planned; create each folder when its first server flow arrives.
 
 ```text
-apps/api/src/
-├── entry/            http.ts, realtime.ts, worker.ts
+backend/src/
+├── entry/            http.ts, realtime.ts; worker.ts when needed
 ├── modules/
 │   ├── identity/     auth, sessions, staff roles
-│   ├── users/        profile, family, addresses
+│   ├── patients/     profile, family, addresses, consent
 │   ├── providers/    partners, branches, riders, vehicles
 │   ├── verification/ KYC, licences, expiry
 │   ├── catalog/      categories, specialties, tests, prices
+│   ├── bookings/     shared booking ID and status history
 │   ├── appointments/  orders/  trips/  quotes/
 │   ├── dispatch/     nearest rider, offer, accept
+│   ├── jobs/         rider tasks and proofs
 │   ├── tracking/     live location
-│   ├── handshake/    4-digit codes
+│   ├── handshakes/   4-digit codes
 │   ├── payments/     gateway, refunds
 │   ├── ledger/       commission, TDS/TCS, payouts, COD
 │   ├── records/      health locker, prescriptions, reports
@@ -197,17 +199,14 @@ apps/api/src/
 └── config/
 ```
 
-Inside a module:
+Add only the files a module uses. For example, an order workflow may need:
 
 ```text
 orders/
 ├── orders.routes.ts
-├── orders.controller.ts   HTTP only
 ├── orders.service.ts      business rules
 ├── orders.model.ts        database
-├── orders.events.ts       what it tells other modules
-├── orders.test.ts
-└── index.ts               the only file other modules may import
+└── orders.test.ts
 ```
 
 ### For a large user base
@@ -253,7 +252,7 @@ Each portal loads only when opened.
 | `user apk/` | Removed (done) |
 | `shared/` | `packages/ui-native`, `design-tokens`, `i18n` |
 | `frontend/` | `apps/web` (admin page moves to `apps/admin`) |
-| `backend/` | `apps/api` |
+| `backend/` | Stays in place; business areas grow under `backend/src/modules` |
 
 With workspaces, Expo finds the packages itself, so the custom Metro settings and `npm run pack` can go. Check first that App Builder or EAS can build from a workspace.
 

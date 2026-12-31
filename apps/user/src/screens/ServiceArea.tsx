@@ -63,6 +63,8 @@ import {
   type Service,
   type Way,
 } from '../data/services';
+import { isUserApiConfigured } from '../lib/api';
+import { ServerEmptyState } from '../components/ServerUnavailable';
 import { useNav, type ScreenProps } from '../navigation/routes';
 import { advanceService, billTotal, changeBooking, useDemo, type Booking, type FileItem } from '../store/demo';
 import { clock, dayLabel, inr, isoDay, minutes } from '../utils/format';
@@ -96,6 +98,17 @@ export function ServiceHomeScreen({ route }: ScreenProps<'ServiceHome'>) {
   const s = serviceOf(route.params.id);
   const [categoryId, setCategoryId] = useState(categoryOf(s, route.params.category).id);
   const [text, setText] = useState('');
+  if (isUserApiConfigured()) {
+    return (
+      <Screen title={tx(s.title)}>
+        <ServerEmptyState
+          image={s.image}
+          title={`${s.title} is not live yet`}
+          text="Additional healthcare categories launch after the initial four services (F1–F4)."
+        />
+      </Screen>
+    );
+  }
   const c = categoryOf(s, categoryId);
   const q = text.trim().toLowerCase();
   const list = providersFor(s, c).filter(p => !q || `${p.name} ${p.person ?? ''} ${p.address}`.toLowerCase().includes(q));

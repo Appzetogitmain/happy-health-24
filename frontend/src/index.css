@@ -26,6 +26,9 @@
 
   --hh-surface: #ffffff;
   --hh-bg: #f5f8fa;
+  --hh-paper: #fafbfd;
+  --hh-letter-band: #ebf4f6;
+  --hh-letter-sheet: #fffefa;
   --hh-tint: #e4f3f2;
   --hh-tint-line: #a9dad5;
   --hh-line: #e1e8ee;
@@ -33,6 +36,14 @@
   --hh-amber-tint: #fdf0da;
   --hh-red-tint: #fdecec;
   --hh-accent-tint: #ffece9;
+
+  /* Soft pastel tile ramps mirrored from shared/theme.ts imageTint */
+  --hh-pastel-blue: #eaf3fc;
+  --hh-pastel-peach: #fff1e5;
+  --hh-pastel-lavender: #f2edfb;
+  --hh-pastel-rose: #fdeded;
+  --hh-pastel-mint: #e8f6ee;
+  --hh-pastel-butter: #fff6dc;
 }
 
 .dark {
@@ -53,6 +64,9 @@
 
   --hh-surface: #16232b;
   --hh-bg: #0d161c;
+  --hh-paper: #0f1920;
+  --hh-letter-band: #11222a;
+  --hh-letter-sheet: #16232b;
   --hh-tint: #163a40;
   --hh-tint-line: #285a60;
   --hh-line: #263743;
@@ -60,6 +74,13 @@
   --hh-amber-tint: #3a2c14;
   --hh-red-tint: #431f1f;
   --hh-accent-tint: #40241f;
+
+  --hh-pastel-blue: #152b3b;
+  --hh-pastel-peach: #2e201a;
+  --hh-pastel-lavender: #231f34;
+  --hh-pastel-rose: #331b1d;
+  --hh-pastel-mint: #142b22;
+  --hh-pastel-butter: #2d2514;
 }
 
 @theme inline {
@@ -80,6 +101,9 @@
   --color-hh-amber: var(--hh-amber);
   --color-hh-surface: var(--hh-surface);
   --color-hh-bg: var(--hh-bg);
+  --color-hh-paper: var(--hh-paper);
+  --color-hh-letter-band: var(--hh-letter-band);
+  --color-hh-letter-sheet: var(--hh-letter-sheet);
   --color-hh-tint: var(--hh-tint);
   --color-hh-tint-line: var(--hh-tint-line);
   --color-hh-line: var(--hh-line);
@@ -87,8 +111,19 @@
   --color-hh-amber-tint: var(--hh-amber-tint);
   --color-hh-red-tint: var(--hh-red-tint);
   --color-hh-accent-tint: var(--hh-accent-tint);
+  --color-hh-pastel-blue: var(--hh-pastel-blue);
+  --color-hh-pastel-peach: var(--hh-pastel-peach);
+  --color-hh-pastel-lavender: var(--hh-pastel-lavender);
+  --color-hh-pastel-rose: var(--hh-pastel-rose);
+  --color-hh-pastel-mint: var(--hh-pastel-mint);
+  --color-hh-pastel-butter: var(--hh-pastel-butter);
 
   --font-sans: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-display: 'Outfit', 'Inter', system-ui, -apple-system, sans-serif;
+}
+
+html {
+  scroll-behavior: smooth;
 }
 
 html,
@@ -97,6 +132,44 @@ body {
   color: var(--hh-ink);
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
+}
+
+h1,
+h2,
+h3,
+.font-display {
+  font-family: var(--font-display);
+}
+
+.bg-hh-hero-wash {
+  background-image:
+    radial-gradient(
+      ellipse 56% 78% at 74% 50%,
+      color-mix(in srgb, var(--hh-tint) 95%, transparent) 0%,
+      color-mix(in srgb, var(--hh-pastel-blue) 65%, transparent) 46%,
+      transparent 76%
+    ),
+    radial-gradient(
+      circle 360px at 8% 88%,
+      color-mix(in srgb, var(--hh-pastel-peach) 55%, transparent) 0%,
+      transparent 74%
+    );
+}
+
+.bg-hh-band-cool {
+  background-color: #f0f6f8;
+}
+
+.bg-hh-band-mint {
+  background-color: #f1f8f6;
+}
+
+.dark .bg-hh-band-cool {
+  background-color: #0e1a21;
+}
+
+.dark .bg-hh-band-mint {
+  background-color: #0e1c1b;
 }
 
 /* Custom thin scrollbars matching Happy Health 24 surface tokens */

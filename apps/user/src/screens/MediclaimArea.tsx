@@ -9,6 +9,8 @@ import { useBeneficiary } from '../components/Beneficiary';
 import { DemoNext, Missing, Screen } from '../components/Screen';
 import { FileRow, UploadSources } from '../components/Upload';
 import { insurers, MEDICLAIM_NOTICE, plans, premium } from '../data/directory';
+import { isUserApiConfigured } from '../lib/api';
+import { ServerEmptyState } from '../components/ServerUnavailable';
 import { useNav, type ScreenProps } from '../navigation/routes';
 import { changeBooking, useDemo, type FileItem, type HealthRecord } from '../store/demo';
 import { useSession } from '../store/session';
@@ -23,6 +25,17 @@ export function MediclaimScreen() {
   const nav = useNav();
   const tx = useTx();
   const { demo } = useDemo();
+  if (isUserApiConfigured()) {
+    return (
+      <Screen title={tx('Health insurance')}>
+        <ServerEmptyState
+          image="shield"
+          title="Health insurance is not live yet"
+          text="Verified insurer plans and quote workflows arrive in a later release phase (F4)."
+        />
+      </Screen>
+    );
+  }
   const mine = demo.bookings.filter(b => b.kind === 'policy');
   return (
     <Screen title={tx('Health insurance')}>

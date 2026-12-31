@@ -3,12 +3,16 @@ import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { DataTable, FilterBar, PageHeader, ReasonModal, SplitDrawer, StatusBadge, formatInr, type Column } from '../components/ui';
 import { useAdmin } from '../store/adminStore';
+import { LiveBookingsView } from './LiveAdminViews';
 import { cancelDemoBooking, cancellationWindow, eligibleRiders } from '../store/demoRules';
 import type { Booking } from '../types';
 
 export function BookingsPage() {
   const [params] = useSearchParams();
-  const { auth, state, updateState, logAction } = useAdmin();
+  const { auth, authMode, state, updateState, logAction } = useAdmin();
+  if (authMode === 'server') {
+    return <LiveBookingsView />;
+  }
   const canOperate = auth.role === 'super_admin' || auth.role === 'operations';
   const [search, setSearch] = useState('');
   const [kindFilter, setKindFilter] = useState('all');

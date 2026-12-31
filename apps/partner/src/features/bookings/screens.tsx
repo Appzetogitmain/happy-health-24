@@ -110,6 +110,8 @@ import {
   rxBlocks,
   typeDate,
 } from '../../engines/checks';
+import { isMobileApiConfigured } from '@core/api';
+import { LivePartnerBookingDetail, LivePartnerBookings } from './LivePartnerBookings';
 import { categories, RELEASE_1_CATEGORIES, type CategoryId } from '../../categories/registry';
 import { chooseCategory, listingHidden, openDisputesCount, useStore } from '../../lib/store';
 import { hh24Brand, md3, md3Elevation, md3Shape, md3Space, md3Type } from '../../theme/md3';
@@ -1568,6 +1570,11 @@ const AnimatedBookingsIcon = memo(function AnimatedBookingsIcon({
 });
 
 export function Bookings() {
+  const { state } = useStore();
+  return isMobileApiConfigured() && state.authToken ? <LivePartnerBookings /> : <DemoBookings />;
+}
+
+function DemoBookings() {
   const { state, set } = useStore();
   const tx = useTx();
   const insets = useSafeAreaInsets();
@@ -2117,6 +2124,11 @@ function StepPanel({ booking, onDone }: { booking: Booking; onDone: (entry?: str
 // ---------------------------------------------------------------- Booking detail
 
 export function BookingDetail() {
+  const { state } = useStore();
+  return isMobileApiConfigured() && state.authToken ? <LivePartnerBookingDetail /> : <DemoBookingDetail />;
+}
+
+function DemoBookingDetail() {
   const { id, decline } = useLocalSearchParams<{ id: string; decline?: string }>();
   const { state, set } = useStore();
   const tx = useTx();

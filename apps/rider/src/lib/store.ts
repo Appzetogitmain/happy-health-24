@@ -3,6 +3,8 @@ import { makeStore } from '@core/store';
 import type { Duty } from '../features/jobs/rules';
 import { roles } from '../job-types/registry';
 import type { Job, JobType, RiderRole } from '../job-types/types';
+import { isMobileApiConfigured, logoutMobileSession } from '@core/api';
+import { removeAndUnregisterFcmToken } from '@core/firebase';
 import { clearAuthToken, isSessionExpired, type RiderSession } from './auth';
 
 export type RiderNotification = {
@@ -76,6 +78,8 @@ const defaultSettlements: SettlementEntry[] = [
   { id: 'STL-8802', amount: 2400, date: '21 Dec, 7:15 PM', mode: 'Cash Desk · Alkapuri', reference: 'RCPT-0921' },
 ];
 
+const useServer = isMobileApiConfigured();
+
 export const initial: State = {
   verified: false,
   docs: {},
@@ -86,11 +90,31 @@ export const initial: State = {
   online: false,
   night: false,
   contrast: false,
-  notifications: defaultNotifications,
-  settlements: defaultSettlements,
+  // Strip hardcoded sample notifications/settlements when connected to a real backend.
+  notifications: useServer ? [] : defaultNotifications,
+  settlements: useServer ? [] : defaultSettlements,
 };
 
-export const { Provider, useStore } = makeStore<State>('rider.v1', initial);
+export const { Provider, useStore } = makeStore<State>('rider.v1', initial, {
+  sanitizeOnLoad: (saved, fallback) => {
+    if (!isMobileApiConfigured()) {
+      return { ...fallback, ...saved };
+    }
+    // Strip old cached demo notifications/settlements/jobs and fabricated 2030 docs in server mode.
+    const rawDocs = saved.docs ?? {};
+    const cleanDocs = Object.fromEntries(
+      Object.entries(rawDocs).filter(([, d]) => !(d.uri === 'verified' && d.expires === '2030-12-31')),
+    );
+    return {
+      ...fallback,
+      ...saved,
+      docs: cleanDocs,
+      jobs: [],
+      notifications: [],
+      settlements: [],
+    };
+  },
+});
 
 /** Choosing a role loads its sample jobs. */
 export const chooseRole = (role: RiderRole): Partial<State> => ({
@@ -106,8 +130,10 @@ export const chooseRole = (role: RiderRole): Partial<State> => ({
 
 /** Hydrates Rider state from a Partner-authenticated session. */
 export function applyAuthenticatedSession(session: RiderSession, jobs: Job[]): Partial<State> {
+  const isServer = isMobileApiConfigured();
+  // Never fabricate 2030 verification docs in server mode (fixes A06).
   const validDocs =
-    session.accountStatus === 'active'
+    !isServer && session.accountStatus === 'active'
       ? Object.fromEntries(roles[session.assignedRole].docs.map(d => [d.id, { uri: 'verified', expires: '2030-12-31' }]))
       : {};
   return {
@@ -122,18 +148,26 @@ export function applyAuthenticatedSession(session: RiderSession, jobs: Job[]): P
       name: session.name,
       emergency: session.phone,
       address: session.partnerName,
-      selfie: 'verified',
+      selfie: isServer ? '' : 'verified',
     },
     docs: validDocs,
     jobs,
-    submitted: session.accountStatus !== 'pending_verification',
-    approved: session.accountStatus === 'active' || session.accountStatus === 'expired_documents',
+    submitted: !isServer && session.accountStatus !== 'pending_verification',
+    approved: !isServer && (session.accountStatus === 'active' || session.accountStatus === 'expired_documents'),
     online: false,
   };
 }
 
 /** Clears session and auth token while keeping language & display preferences. */
 export function logoutRider(s: State): State {
+  if (isMobileApiConfigured() && s.session?.token) {
+    const authToken = s.session.token;
+    void removeAndUnregisterFcmToken('rider', authToken).finally(() => {
+      void logoutMobileSession(authToken).catch(() => {});
+    });
+  } else {
+    void removeAndUnregisterFcmToken('rider');
+  }
   void clearAuthToken();
   return {
     ...initial,

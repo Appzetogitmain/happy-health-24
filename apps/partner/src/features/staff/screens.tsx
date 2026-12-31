@@ -1,4 +1,4 @@
-import React, { memo, useCallback, useMemo, useState } from 'react';
+import React, { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import {
   FlatList,
   Image,
@@ -21,6 +21,7 @@ import { Row, T, Toggle } from '@shared/components/ui';
 import { PageBar } from '@shared/components/PageBar';
 import { Face } from '@shared/components/blocks';
 import { notify } from '@shared/components/Toast';
+import { fetchOrgRidersApi, isMobileApiConfigured, MobileApiError, provisionRiderApi } from '@core/api';
 import { pickPhoto } from '@core/kit';
 import { maskDate, parseDate } from '@core/rules';
 import {
@@ -111,7 +112,7 @@ function buildUniqueLoginId(rawName: string, rawPhone: string, taken: Set<string
 }
 
 function generateTempPassword(): string {
-  const num = Math.floor(1000 + Math.random() * 9000);
+  const num = Math.floor(10000000 + Math.random() * 90000000);
   return `Hh24@${num}`;
 }
 
@@ -691,6 +692,37 @@ export function Staff() {
 
   const staff = state.staff;
 
+  useEffect(() => {
+    if (!isMobileApiConfigured() || !state.authToken || !state.organizationId) return;
+    fetchOrgRidersApi(state.authToken, state.organizationId)
+      .then(res => {
+        set(s => {
+          const existing = new Set(s.staff.map(p => p.id));
+          const added: Person[] = res.items
+            .filter(r => !existing.has(r.id))
+            .map(r => ({
+              id: r.id,
+              name: r.displayName,
+              role: fallbackRole,
+              phone: r.phone ?? undefined,
+              status: r.status === 'active' ? 'available' : 'off_duty',
+              codHeld: 0,
+              codLimit: 0,
+              tasksDone: 0,
+              onTimePct: 0,
+              rating: 0,
+              invited: false,
+              loginId: r.username ?? undefined,
+              loginActive: r.status === 'active',
+              credentialsShared: true,
+              docs: { dl: false, aadhaar: false, rc: false, insurance: false, police: false },
+            }));
+          return added.length > 0 ? { staff: [...added, ...s.staff] } : {};
+        });
+      })
+      .catch(() => {});
+  }, [state.authToken, state.organizationId, fallbackRole, set]);
+
   const existingLoginIds = useMemo(
     () => new Set(staff.map(p => getLoginId(p).toUpperCase())),
     [staff],
@@ -871,20 +903,36 @@ export function Staff() {
     { ok: !!dlUri, label: tx('Driving licence photo') },
     { ok: !!aadhaarUri, label: tx('Aadhaar card photo') },
     { ok: cleanLoginId.length >= 4 && !duplicateLoginId, label: tx('Unique Login ID') },
-    { ok: newPassword.trim().length >= 6, label: tx('Password (6+ chars)') },
+    { ok: newPassword.trim().length >= 12, label: tx('Password (12+ chars)') },
   ];
   const reqDoneCount = requiredChecks.filter(c => c.ok).length;
   const missingLabels = requiredChecks.filter(c => !c.ok).map(c => c.label);
   const canCreateMember =
     reqDoneCount === requiredChecks.length && !dlExpiryError && !aadhaarNumError;
 
-  const createMember = useCallback(() => {
+  const createMember = useCallback(async () => {
     if (!canCreateMember) return;
     const cleanName = name.trim().toUpperCase();
     const cleanReg = vehicleReg.trim().toUpperCase();
     const cleanPass = newPassword.trim();
+    const serverMode = isMobileApiConfigured() && !!state.authToken && !!state.organizationId;
+    let provisionedId: string | undefined;
+    if (serverMode) {
+      try {
+        const res = await provisionRiderApi(state.authToken!, state.organizationId!, {
+          username: cleanLoginId,
+          phone: phoneDigits,
+          displayName: cleanName,
+          password: cleanPass,
+        });
+        provisionedId = res.account.id;
+      } catch (err) {
+        notify(err instanceof MobileApiError ? err.message : tx('Failed to create rider login on server'));
+        return;
+      }
+    }
     const newMember: Person = {
-      id: String(Date.now()),
+      id: provisionedId ?? String(Date.now()),
       name: cleanName,
       role,
       phone: phoneDigits,
@@ -898,7 +946,8 @@ export function Staff() {
       rating: 5,
       invited: false,
       loginId: cleanLoginId,
-      loginPassword: cleanPass,
+      // Never persist plaintext loginPassword locally when server-provisioned (fixes A08).
+      loginPassword: serverMode ? undefined : cleanPass,
       loginActive: true,
       credentialsShared: false,
       dlNumber: dlNumber.trim().toUpperCase() || undefined,
@@ -932,6 +981,8 @@ export function Staff() {
     aadhaarDigits,
     aadhaarUri,
     police,
+    state.authToken,
+    state.organizationId,
     set,
     tx,
   ]);
@@ -951,7 +1002,7 @@ export function Staff() {
       if (!editingPerson) return;
       const cleanId = editLoginId.trim().toUpperCase();
       const cleanPass = editPassword.trim();
-      if (cleanId.length < 4 || cleanPass.length < 6) return;
+      if (cleanId.length < 4 || cleanPass.length < 12) return;
       const updated: Person = {
         ...editingPerson,
         loginId: cleanId,
@@ -1621,7 +1672,7 @@ export function Staff() {
                       <M3TextField
                         required
                         label={tx('Password')}
-                        placeholder="Min 6 characters"
+                        placeholder="Min 12 characters"
                         secureTextEntry={!newPassVisible}
                         value={newPassword}
                         onChangeText={setNewPassword}
@@ -1804,7 +1855,7 @@ export function Staff() {
                 <M3TextField
                   required
                   label={tx('Password')}
-                  placeholder="Min 6 characters"
+                  placeholder="Min 12 characters"
                   secureTextEntry={!editPassVisible}
                   value={editPassword}
                   onChangeText={setEditPassword}

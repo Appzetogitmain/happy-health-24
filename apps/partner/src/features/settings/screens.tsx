@@ -9,6 +9,8 @@ import { Button, Divider, Field, Note, Row, Section, SectionTitle, ServiceImage,
 import { Bar, Card, Choices, Face, IconBox, Item, KV } from '@shared/components/blocks';
 import { PageBar } from '@shared/components/PageBar';
 import { notify } from '@shared/components/Toast';
+import { isMobileApiConfigured, logoutMobileSession } from '@core/api';
+import { removeAndUnregisterFcmToken } from '@core/firebase';
 import { inr } from '@core/rules';
 import {
   AlertTriangle,
@@ -666,8 +668,16 @@ export function Account() {
               tone="coral"
               title={tx('Log out')}
               onPress={() => {
-                // The account stays on this phone, so the same number can sign in again.
-                set(() => ({ verified: false }));
+                // Remove FCM token and revoke session on the server before clearing local state.
+                if (isMobileApiConfigured() && state.authToken) {
+                  const authToken = state.authToken;
+                  void removeAndUnregisterFcmToken('partner', authToken).finally(() => {
+                    void logoutMobileSession(authToken).catch(() => {});
+                  });
+                } else {
+                  void removeAndUnregisterFcmToken('partner');
+                }
+                set(() => ({ verified: false, authToken: undefined, accountId: undefined }));
                 router.replace('/');
               }}
               divider={false}

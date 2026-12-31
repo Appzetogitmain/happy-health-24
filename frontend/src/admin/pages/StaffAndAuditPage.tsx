@@ -3,10 +3,14 @@ import { useState, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { DataTable, FilterBar, PageHeader, ReasonModal, SplitDrawer, StatusBadge, type Column } from '../components/ui';
 import { useAdmin } from '../store/adminStore';
+import { LiveStaffAuditView } from './LiveAdminViews';
 import { ROLE_LABELS, type AuditLogEntry, type StaffMember, type StaffRole } from '../types';
 
 export function StaffAndAuditPage() {
-  const { auth, state, updateState, logAction } = useAdmin();
+  const { auth, authMode, state, updateState, logAction } = useAdmin();
+  if (authMode === 'server') {
+    return <LiveStaffAuditView />;
+  }
   const [params] = useSearchParams();
   const initialMember = state.staff.find(member => member.id === params.get('id'));
   const [tab, setTab] = useState<'staff' | 'audit'>(params.get('tab') === 'audit' ? 'audit' : 'staff');

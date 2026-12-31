@@ -2,6 +2,8 @@ import React, { memo, useCallback, useMemo, useRef, useState, type ComponentRef 
 import { FlatList, Image, KeyboardAvoidingView, Pressable, ScrollView, TextInput, View, type ListRenderItemInfo } from 'react-native';
 import { router, useCanGoBack, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { isMobileApiConfigured } from '@core/api';
+import { LiveCatalogSetup } from '../onboarding/LivePartnerSetup';
 import { useTx } from '@shared/i18n';
 import { colors, font, isDark, themed } from '@shared/theme';
 import { serviceImages } from '@shared/images';
@@ -312,6 +314,11 @@ const serviceKeyExtractor = (id: CategoryId) => id;
 // ---------------------------------------------------------------- Choose services (All 17 SOW modules!)
 
 export function ChooseServices() {
+  const { state } = useStore();
+  return isMobileApiConfigured() && state.authToken ? <LiveCatalogSetup /> : <DemoChooseServices />;
+}
+
+function DemoChooseServices() {
   const { state, set } = useStore();
   const tx = useTx();
   const insets = useSafeAreaInsets();

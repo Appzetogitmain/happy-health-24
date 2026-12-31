@@ -17,6 +17,16 @@ import Settings from 'lucide-react-native/icons/settings';
 import { useTx } from '@shared/i18n';
 import { T } from '@shared/components/ui';
 import { PartnerLogo } from '../../components/PartnerLogo';
+import {
+  createEnrollmentApi,
+  createOrgBranchApi,
+  createProviderOrgApi,
+  fetchPartnerOrgsApi,
+  isMobileApiConfigured,
+  MobileApiError,
+  requestOtpChallenge,
+  verifyOtpSession,
+} from '@core/api';
 import { cleanPhone, isPhone } from '@core/rules';
 import { formatPhoneDisplay } from '../../components/PartnerUI';
 import { ArrowRight, Building2, Eye, EyeOff, Lock, MapPin, Phone, ShieldCheck, User } from '../../components/icons';
@@ -128,6 +138,7 @@ export function UserAuthScreen() {
   const [demo, setDemo] = useState(true);
   const [sheet, setSheet] = useState(false);
   const [step, setStep] = useState<Step>('form');
+  const [challengeId, setChallengeId] = useState<string | undefined>(undefined);
   const [returned, setReturned] = useState(false);
 
   const [mode, setMode] = useState<Mode>('signin');
@@ -136,6 +147,7 @@ export function UserAuthScreen() {
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [form, setForm] = useState(BLANK);
+  const [selectedServices, setSelectedServices] = useState<Array<'doctor' | 'pharmacy' | 'laboratory' | 'ambulance'>>(['doctor']);
   const [tried, setTried] = useState(false);
   const { style: shakeStyle, shake } = useShake(reduced);
 
@@ -186,7 +198,24 @@ export function UserAuthScreen() {
     setTried(false);
   };
 
-  const submit = () => {
+  const submit = async () => {
+    if (isMobileApiConfigured()) {
+      setTried(true);
+      if (bad.phone || (registering && Object.values(bad).some(Boolean))) {
+        shake();
+        return;
+      }
+      try {
+        const res = await requestOtpChallenge('partner', phone);
+        setChallengeId(res.challengeId);
+        setNotice('');
+        Keyboard.dismiss();
+        setStep('otp');
+      } catch (err) {
+        setNotice(err instanceof MobileApiError ? err.message : 'Unable to send code. Check your connection.');
+      }
+      return;
+    }
     if (!LOGIN_CHECKS) {
       Keyboard.dismiss();
       setStep('otp');
@@ -214,7 +243,17 @@ export function UserAuthScreen() {
     setStep('otp');
   };
 
-  const openDashboard = () => {
+  const openDashboard = async (code: string) => {
+    let authToken: string | undefined;
+    let accountId: string | undefined;
+    if (isMobileApiConfigured()) {
+      if (!challengeId) {
+        throw new Error('Verification session expired. Request a new code.');
+      }
+      const res = await verifyOtpSession(challengeId, code);
+      authToken = res.session.token;
+      accountId = res.account.id;
+    }
     Keyboard.dismiss();
     const sample = SAMPLE_PARTNER.business;
     const business = {
@@ -224,6 +263,48 @@ export function UserAuthScreen() {
       address: form.address || sample.address,
       pincode: form.pincode || sample.pincode,
     };
+    const isServer = isMobileApiConfigured();
+    let organizationId: string | undefined;
+    let activeBranchId: string | undefined;
+    let hydratedOrg: { name: string; approved: boolean } | undefined;
+    if (isServer && authToken) {
+      if (registering) {
+        const org = await createProviderOrgApi(authToken, business.name, business.name);
+        organizationId = org.id;
+        try {
+          const branch = await createOrgBranchApi(authToken, org.id, {
+            name: `${business.name} - Main`,
+            city: business.city || 'Vadodara',
+            state: 'Gujarat',
+            postalCode: business.pincode || '390007',
+            addressLine: business.address || business.city || 'Vadodara',
+            serviceAreas: [business.pincode || '390007'],
+          });
+          activeBranchId = branch.id;
+          const cats = selectedServices.length > 0 ? selectedServices : (['doctor'] as const);
+          for (const cat of cats) {
+            await createEnrollmentApi(authToken, org.id, { branchId: branch.id, category: cat }).catch(() => {});
+          }
+        } catch {
+          // Partner can finish creating branches/enrollments inside the app.
+        }
+      } else {
+        // Hydrate existing org on sign-in so returning partners skip onboarding & never get sample data.
+        try {
+          const orgs = await fetchPartnerOrgsApi(authToken);
+          const first = orgs.items[0];
+          if (first) {
+            organizationId = first.id;
+            hydratedOrg = {
+              name: first.displayName || first.legalName,
+              approved: first.status === 'active',
+            };
+          }
+        } catch {
+          // Keep existing local state if org fetch fails transiently.
+        }
+      }
+    }
     set(now =>
       registering
         ? {
@@ -233,19 +314,40 @@ export function UserAuthScreen() {
             theme: now.theme,
             contrast: now.contrast,
             textScale: now.textScale,
-            phone: phone || SAMPLE_PARTNER.phone,
+            phone: isServer ? phone || now.phone : phone || SAMPLE_PARTNER.phone,
             verified: true,
-            approved: true,
+            authToken,
+            accountId,
+            organizationId,
+            ...(activeBranchId ? { activeBranchId } : {}),
+            selectedCategories: selectedServices.length > 0 ? selectedServices : ['doctor'],
+            category: selectedServices[0] ?? 'doctor',
+            // Server mode NEVER auto-approves on registration (fixes A10).
+            approved: !isServer,
             business: { ...business, photo: '', photos: [], mapPin: [195, 150] },
           }
         : {
             verified: true,
-            // The code went to the owner's number, so this is the owner.
+            authToken,
+            accountId,
+            organizationId: organizationId ?? now.organizationId,
             role: 'owner',
-            // Only empty here while the checks are off.
-            phone: now.phone ?? (phone || SAMPLE_PARTNER.phone),
-            business: now.business ?? sample,
-            approved: true,
+            phone: isServer ? now.phone ?? phone : now.phone ?? (phone || SAMPLE_PARTNER.phone),
+            business: isServer
+              ? hydratedOrg
+                ? {
+                    name: hydratedOrg.name,
+                    owner: now.business?.owner ?? '',
+                    city: now.business?.city ?? '',
+                    address: now.business?.address ?? '',
+                    pincode: now.business?.pincode ?? '',
+                    photo: now.business?.photo ?? '',
+                    photos: now.business?.photos ?? [],
+                    mapPin: now.business?.mapPin ?? [195, 150],
+                  }
+                : now.business
+              : now.business ?? sample,
+            approved: isServer ? (hydratedOrg ? hydratedOrg.approved : now.approved) : true,
           },
     );
     router.replace('/');
@@ -305,7 +407,23 @@ export function UserAuthScreen() {
             entering={reduced || (step === 'form' && !returned) ? undefined : (step === 'form' ? SlideInLeft : SlideInRight).duration(280)}
             style={[styles.limit, { gap }]}>
             {step === 'otp' ? (
-              <OtpStep phone={phone} demo={demo} still={reduced} onBack={backToForm} onVerified={openDashboard} />
+              <OtpStep
+                phone={phone}
+                demo={!isMobileApiConfigured() && demo}
+                still={reduced}
+                challengeId={isMobileApiConfigured() ? challengeId : undefined}
+                onBack={backToForm}
+                onResend={
+                  isMobileApiConfigured()
+                    ? async () => {
+                        const res = await requestOtpChallenge('partner', phone);
+                        setChallengeId(res.challengeId);
+                        return res.challengeId;
+                      }
+                    : undefined
+                }
+                onVerified={openDashboard}
+              />
             ) : (
               <>
                 {typing ? null : (
@@ -434,6 +552,31 @@ export function UserAuthScreen() {
                         onChangeText={field('address')}
                         autoCapitalize="characters"
                       />
+                      <View style={styles.servicesRow}>
+                        {(['doctor', 'pharmacy', 'laboratory', 'ambulance'] as const).map(cat => {
+                          const on = selectedServices.includes(cat);
+                          return (
+                            <Pressable
+                              key={cat}
+                              onPress={() =>
+                                setSelectedServices(prev =>
+                                  prev.includes(cat)
+                                    ? prev.length > 1
+                                      ? prev.filter(x => x !== cat)
+                                      : prev
+                                    : [...prev, cat],
+                                )
+                              }
+                              accessibilityRole="checkbox"
+                              accessibilityState={{ checked: on }}
+                              style={[styles.servicePill, on && styles.servicePillOn]}>
+                              <T size={11.5} weight={700} color={on ? auth.surface : auth.teal}>
+                                {cat.toUpperCase()}
+                              </T>
+                            </Pressable>
+                          );
+                        })}
+                      </View>
                     </Animated.View>
                   ) : null}
                   <ErrorText text={error} />
@@ -512,6 +655,9 @@ const styles = StyleSheet.create({
   tab: { flex: 1, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   form: { gap: 8 },
   pair: { flexDirection: 'row', gap: 8 },
+  servicesRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, paddingTop: 2 },
+  servicePill: { paddingHorizontal: 10, paddingVertical: 6, borderRadius: 14, backgroundColor: auth.track, borderWidth: 1, borderColor: 'transparent' },
+  servicePillOn: { backgroundColor: auth.teal, borderColor: auth.teal },
   notice: { paddingHorizontal: 16, paddingVertical: 8, borderRadius: 18, backgroundColor: auth.track },
   trust: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingTop: 2 },
 });

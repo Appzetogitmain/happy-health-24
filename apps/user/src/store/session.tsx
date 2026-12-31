@@ -1,6 +1,8 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { setLanguage, type LanguageCode } from '@shared/i18n';
+import { isUserApiConfigured, logoutPatientSession } from '../lib/api';
+import { unregisterUserFcmToken } from '../lib/firebase';
 
 export type Gender = 'male' | 'female' | 'other';
 export type Profile = {
@@ -29,6 +31,8 @@ export type Session = {
   introSeen: boolean;
   phone?: string;
   verified: boolean;
+  authToken?: string;
+  accountId?: string;
   consent?: Consent;
   profile?: Profile;
   permissionsSeen: boolean;
@@ -78,7 +82,16 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   }, [session.language]);
 
   const update = useCallback((change: Partial<Session>) => setSession(s => ({ ...s, ...change })), []);
-  const logout = useCallback(() => setSession(s => ({ ...emptySession, language: s.language, introSeen: true })), []);
+  const logout = useCallback(() => {
+    setSession(s => {
+      if (isUserApiConfigured() && s.authToken) {
+        void unregisterUserFcmToken(s.authToken).finally(() => {
+          void logoutPatientSession(s.authToken!).catch(() => {});
+        });
+      }
+      return { ...emptySession, language: s.language, introSeen: true };
+    });
+  }, []);
   const value = useMemo(() => ({ session, ready, update, logout }), [session, ready, update, logout]);
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }

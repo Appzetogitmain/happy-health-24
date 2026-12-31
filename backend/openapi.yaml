@@ -1,0 +1,204 @@
+openapi: 3.1.0
+info:
+  title: Happy Health 24 API
+  version: 0.1.0
+  description: Core REST API for Doctors, Retail Pharmacy, Laboratory, and Ambulance.
+servers:
+  - url: /api/v1
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: hh24_session
+  schemas:
+    ErrorResponse:
+      type: object
+      required: [error, code, requestId]
+      properties:
+        error: { type: string }
+        code:
+          type: string
+          enum: [BAD_REQUEST, VALIDATION_FAILED, MALFORMED_JSON, UNAUTHORIZED, FORBIDDEN, NOT_FOUND, CONFLICT, STALE_VERSION, RATE_LIMITED, UNAVAILABLE, NOT_CONFIGURED, INTERNAL_ERROR]
+        requestId: { type: string }
+        details: {}
+paths:
+  /health:
+    get: { summary: Liveness and DB state, responses: { '200': { description: OK } } }
+  /health/ready:
+    get: { summary: Readiness probe, responses: { '200': { description: Ready }, '503': { description: Unavailable } } }
+  /platform/config:
+    get: { summary: Allowlisted public capabilities, responses: { '200': { description: OK } } }
+  /auth/challenges:
+    post: { summary: Request 6-digit OTP for patient or partner, responses: { '202': { description: Challenge issued }, '501': { description: OTP provider not configured } } }
+  /auth/sessions/otp:
+    post: { summary: Verify 6-digit OTP and create opaque session, responses: { '201': { description: Authenticated }, '401': { description: Invalid or expired } } }
+  /auth/sessions/credentials:
+    post: { summary: Rider or Admin credential login, responses: { '201': { description: Authenticated }, '401': { description: Invalid credentials } } }
+  /rider/auth/login:
+    post: { summary: Partner-provisioned rider login, responses: { '200': { description: Authenticated }, '401': { description: Invalid credentials } } }
+  /auth/sessions/refresh:
+    post: { summary: Rotate session token, security: [{ bearerAuth: [] }, { cookieAuth: [] }], responses: { '200': { description: Rotated } } }
+  /auth/sessions/logout:
+    post: { summary: Revoke current session, security: [{ bearerAuth: [] }, { cookieAuth: [] }], responses: { '204': { description: Logged out } } }
+  /auth/sessions/logout-all:
+    post: { summary: Revoke all sessions, security: [{ bearerAuth: [] }, { cookieAuth: [] }], responses: { '204': { description: Logged out } } }
+  /auth/password/change:
+    post: { summary: Change password and revoke other sessions, security: [{ bearerAuth: [] }, { cookieAuth: [] }], responses: { '204': { description: Changed } } }
+  /me:
+    get: { summary: Current account and memberships, security: [{ bearerAuth: [] }, { cookieAuth: [] }], responses: { '200': { description: OK } } }
+  /me/sessions:
+    get: { summary: List active device sessions, security: [{ bearerAuth: [] }, { cookieAuth: [] }], responses: { '200': { description: OK } } }
+  /me/sessions/{sessionId}:
+    delete: { summary: Revoke single device session, security: [{ bearerAuth: [] }, { cookieAuth: [] }], responses: { '204': { description: Revoked } } }
+  /patients:
+    get: { summary: List accessible patients, security: [{ bearerAuth: [] }], responses: { '200': { description: OK } } }
+    post: { summary: Create self/family/other patient, security: [{ bearerAuth: [] }], responses: { '201': { description: Created } } }
+  /records:
+    get: { summary: List patient health locker, security: [{ bearerAuth: [] }], responses: { '200': { description: OK } } }
+    post: { summary: Create health record (encrypted clinicalNote), security: [{ bearerAuth: [] }], responses: { '201': { description: Created } } }
+  /catalog:
+    get: { summary: Public master catalog, responses: { '200': { description: OK } } }
+  /offerings:
+    get: { summary: Eligible provider offerings, responses: { '200': { description: OK } } }
+  /booking-quotes:
+    post: { summary: Server-priced minor-unit quote, security: [{ bearerAuth: [] }], responses: { '201': { description: Quoted }, '501': { description: Policy not configured } } }
+  /bookings:
+    get: { summary: List caller bookings, security: [{ bearerAuth: [] }], responses: { '200': { description: OK } } }
+    post: { summary: Create idempotent booking, security: [{ bearerAuth: [] }], responses: { '201': { description: Created }, '409': { description: Capacity full } } }
+  /payments/intents:
+    post: { summary: Create payment intent, security: [{ bearerAuth: [] }], responses: { '201': { description: Created } } }
+  /rider/jobs:
+    get: { summary: Rider offers and active jobs, security: [{ bearerAuth: [] }], responses: { '200': { description: OK } } }
+  /rider/cod/{jobId}/collect:
+    post: { summary: Record COD collection with prospective limit check, security: [{ bearerAuth: [] }], responses: { '200': { description: Collected } } }
+  /providers/orgs/{orgId}/cod/{jobId}/confirm-receipt:
+    post: { summary: Confirm COD custody handover and post balanced journal entry, security: [{ bearerAuth: [] }], responses: { '200': { description: Confirmed } } }
+  /providers/orgs/{orgId}/jobs/{jobId}/reassign:
+    post: { summary: Reassign job and invalidate stale handshakes, security: [{ bearerAuth: [] }], responses: { '200': { description: Reassigned } } }
+  /pharmacy/orders:
+    get: { summary: List scoped pharmacy orders, security: [{ bearerAuth: [] }], responses: { '200': { description: OK } } }
+  /lab/orders:
+    get: { summary: List scoped laboratory orders, security: [{ bearerAuth: [] }], responses: { '200': { description: OK } } }
+    post: { summary: Create initial root lab order for a laboratory booking, security: [{ bearerAuth: [] }], responses: { '201': { description: Created }, '409': { description: Root lab order already exists } } }
+  /lab/orders/{labOrderId}/recollection:
+    post: { summary: Create linked recollection order for rejected sample, security: [{ bearerAuth: [] }], responses: { '201': { description: Created } } }
+  /trips:
+    get: { summary: List scoped ambulance trips, security: [{ bearerAuth: [] }], responses: { '200': { description: OK } } }
+  /admin/finance/obligations:
+    get: { summary: List financial obligations, security: [{ cookieAuth: [] }, { bearerAuth: [] }], responses: { '200': { description: OK } } }
+  /admin/finance/refunds/{refundId}/settle:
+    post: { summary: Settle reserved refund and post reversal journal, security: [{ cookieAuth: [] }, { bearerAuth: [] }], responses: { '200': { description: Settled } } }
+  /admin/policies/{kind}:
+    get: { summary: List pricing/cancellation/COD policy versions, security: [{ cookieAuth: [] }, { bearerAuth: [] }], responses: { '200': { description: OK } } }
+  /admin/privacy-requests:
+    get: { summary: List privacy export/deletion requests, security: [{ cookieAuth: [] }, { bearerAuth: [] }], responses: { '200': { description: OK } } }
+  /admin/privacy-requests/{requestId}/resolve:
+    post: { summary: Hold, review, or complete privacy request, security: [{ cookieAuth: [] }, { bearerAuth: [] }], responses: { '200': { description: Updated } } }
+  /admin/reports/summary:
+    get: { summary: Live DB summary, security: [{ cookieAuth: [] }, { bearerAuth: [] }], responses: { '200': { description: OK } } }
+  /admin/finance/reconciliation:
+    get: { summary: Payment vs journal reconciliation, security: [{ cookieAuth: [] }, { bearerAuth: [] }], responses: { '200': { description: OK } } }
+  /admin/outbox/failed:
+    get: { summary: List dead-lettered outbox events, security: [{ cookieAuth: [] }, { bearerAuth: [] }], responses: { '200': { description: OK } } }
+  /admin/outbox/{eventId}/retry:
+    post: { summary: Requeue failed outbox event, security: [{ cookieAuth: [] }, { bearerAuth: [] }], responses: { '200': { description: Requeued } } }
+  /auth/password/forgot:
+    post: { summary: Request password reset OTP for rider or admin, responses: { '202': { description: Accepted }, '501': { description: OTP provider not configured } } }
+  /auth/password/reset:
+    post: { summary: Reset password with OTP and revoke all sessions, responses: { '204': { description: Reset }, '401': { description: Invalid or expired } } }
+  /patients/{patientId}/addresses/{addressId}:
+    patch: { summary: Update saved patient address, security: [{ bearerAuth: [] }], responses: { '200': { description: Updated } } }
+    delete: { summary: Delete saved patient address, security: [{ bearerAuth: [] }], responses: { '204': { description: Deleted } } }
+  /records/{recordId}/publish:
+    post: { summary: Publish draft clinical record authored by caller, security: [{ bearerAuth: [] }], responses: { '200': { description: Published } } }
+  /providers/orgs/{orgId}/branches/{branchId}:
+    patch: { summary: Update branch online status, address, or service areas, security: [{ bearerAuth: [] }], responses: { '200': { description: Updated } } }
+  /providers/orgs/{orgId}/vehicles/{vehicleId}:
+    patch: { summary: Toggle vehicle active state or assigned driver, security: [{ bearerAuth: [] }], responses: { '200': { description: Updated } } }
+  /providers/orgs/{orgId}/staff/invite:
+    post: { summary: Invite partner staff account to organization, security: [{ bearerAuth: [] }], responses: { '201': { description: Invited } } }
+  /providers/orgs/{orgId}/riders:
+    get: { summary: List active org riders without password hashes, security: [{ bearerAuth: [] }], responses: { '200': { description: OK } } }
+    post: { summary: Provision partner-owned rider account, security: [{ bearerAuth: [] }], responses: { '201': { description: Provisioned } } }
+  /admin/providers:
+    get: { summary: Paginated provider organization directory, security: [{ cookieAuth: [] }, { bearerAuth: [] }], responses: { '200': { description: OK } } }
+  /admin/catalog/{itemId}:
+    patch: { summary: Revise or deactivate master catalog item, security: [{ cookieAuth: [] }, { bearerAuth: [] }], responses: { '200': { description: Updated } } }
+  /providers/orgs/{orgId}/capacity-windows:
+    post: { summary: Bulk upsert branch schedule capacity windows, security: [{ bearerAuth: [] }], responses: { '201': { description: Created } } }
+  /bookings/{bookingId}/reschedule-quote:
+    post: { summary: Preview target slot availability and policy impact before rescheduling, security: [{ bearerAuth: [] }], responses: { '200': { description: Quoted } } }
+  /cod/{jobId}/discrepancy:
+    post: { summary: Open internal dispute case for COD cash mismatch, security: [{ bearerAuth: [] }, { cookieAuth: [] }], responses: { '201': { description: Case created } } }
+  /jobs/{jobId}:
+    get: { summary: Get scoped job detail and stage evidence, security: [{ bearerAuth: [] }, { cookieAuth: [] }], responses: { '200': { description: OK } } }
+  /jobs/{jobId}/evidence:
+    post: { summary: Append typed stage evidence to job, security: [{ bearerAuth: [] }], responses: { '201': { description: Recorded } } }
+  /appointments/{appointmentId}:
+    get: { summary: Get scoped doctor appointment detail, security: [{ bearerAuth: [] }, { cookieAuth: [] }], responses: { '200': { description: OK } } }
+  /appointments/{appointmentId}/reviews:
+    get: { summary: List public reviews and replies for appointment, responses: { '200': { description: OK } } }
+    post: { summary: Submit single rating for completed appointment, security: [{ bearerAuth: [] }], responses: { '201': { description: Created } } }
+  /reviews/{reviewId}/reply:
+    post: { summary: Practitioner or org manager reply to review, security: [{ bearerAuth: [] }], responses: { '200': { description: Replied } } }
+  /pharmacy/quote-requests:
+    get: { summary: List incoming pharmacy quote requests for partner org, security: [{ bearerAuth: [] }], responses: { '200': { description: OK } } }
+    post: { summary: Request quotes from selected pharmacy orgs, security: [{ bearerAuth: [] }], responses: { '201': { description: Requested } } }
+  /pharmacy/orders/{orderId}/substitute:
+    post: { summary: Propose medicine substitution awaiting patient approval, security: [{ bearerAuth: [] }], responses: { '200': { description: Proposed } } }
+  /pharmacy/orders/{orderId}/substitute/respond:
+    post: { summary: Patient approve or reject proposed substitution, security: [{ bearerAuth: [] }], responses: { '200': { description: Responded } } }
+  /pharmacy/refill-reminders:
+    get: { summary: List caller medicine refill reminders, security: [{ bearerAuth: [] }], responses: { '200': { description: OK } } }
+    post: { summary: Create medicine refill reminder, security: [{ bearerAuth: [] }], responses: { '201': { description: Created } } }
+  /pharmacy/refill-reminders/{reminderId}:
+    patch: { summary: Toggle or update medicine refill reminder, security: [{ bearerAuth: [] }], responses: { '200': { description: Updated } } }
+  /lab/orders/{labOrderId}/specimens:
+    get: { summary: List specimen barcodes for lab order, security: [{ bearerAuth: [] }], responses: { '200': { description: OK } } }
+  /trips/{tripId}:
+    get: { summary: Get scoped ambulance trip detail, security: [{ bearerAuth: [] }, { cookieAuth: [] }], responses: { '200': { description: OK } } }
+  /admin/trips/{tripId}/fare-review:
+    post: { summary: Admin approve final ambulance trip fare, security: [{ cookieAuth: [] }, { bearerAuth: [] }], responses: { '200': { description: Approved } } }
+  /admin/trips/{tripId}/reassign:
+    post: { summary: Admin reassign ambulance trip to eligible vehicle, security: [{ cookieAuth: [] }, { bearerAuth: [] }], responses: { '200': { description: Reassigned } } }
+  /sos/{incidentId}/close:
+    post: { summary: Close active SOS incident, security: [{ bearerAuth: [] }, { cookieAuth: [] }], responses: { '200': { description: Closed } } }
+  /admin/sos/{incidentId}/escalate:
+    post: { summary: Escalate SOS incident via audit and outbox, security: [{ cookieAuth: [] }, { bearerAuth: [] }], responses: { '200': { description: Escalated } } }
+  /cases:
+    get: { summary: List caller own support/dispute/concierge cases, security: [{ bearerAuth: [] }], responses: { '200': { description: OK } } }
+  /admin/cases/{caseId}/assign:
+    post: { summary: Assign support case to admin staff member, security: [{ cookieAuth: [] }, { bearerAuth: [] }], responses: { '200': { description: Assigned } } }
+  /camps/{campId}/registrations/{regId}/cancel:
+    post: { summary: Cancel camp registration and promote earliest waitlist, security: [{ bearerAuth: [] }], responses: { '200': { description: Cancelled } } }
+  /admin/reports/exports:
+    post: { summary: Generate formula-safe CSV report export, security: [{ cookieAuth: [] }, { bearerAuth: [] }], responses: { '201': { description: Ready } } }
+  /admin/reports/exports/{exportId}:
+    get: { summary: Download CSV report export, security: [{ cookieAuth: [] }, { bearerAuth: [] }], responses: { '200': { description: CSV attachment } } }
+  /rider/trips/available:
+    get: { summary: Broadcast feed of unassigned immediate ambulance trips for riders in approved/online orgs, security: [{ bearerAuth: [] }], responses: { '200': { description: OK } } }
+  /bookings/{bookingId}/handshakes:
+    get: { summary: List handshake challenge metadata for booking (never exposes codeHash or plaintext code), security: [{ bearerAuth: [] }], responses: { '200': { description: OK } } }
+  /attachments/{attachmentId}/upload:
+    post: { summary: "Upload base64 attachment content to local disk storage (MIME, size, and path-traversal guarded)", security: [{ bearerAuth: [] }, { cookieAuth: [] }], responses: { '200': { description: Uploaded }, '409': { description: Already uploaded } } }
+  /attachments/{attachmentId}/download:
+    get: { summary: "Stream attachment download with owner, patient, record-grant, or admin authorization", security: [{ bearerAuth: [] }, { cookieAuth: [] }], responses: { '200': { description: Binary attachment }, '403': { description: Forbidden }, '404': { description: Not found } } }
+  /payments/razorpay/verify:
+    post: { summary: Verify Razorpay checkout HMAC signature and capture payment atomically, security: [{ bearerAuth: [] }], responses: { '200': { description: Captured }, '401': { description: Invalid signature }, '501': { description: Razorpay not configured } } }
+  /webhooks/razorpay:
+    post: { summary: Handle Razorpay payment.captured and payment.failed webhooks verified via x-razorpay-signature, responses: { '200': { description: Received }, '401': { description: Invalid webhook signature }, '501': { description: Webhook secret not configured } } }
+  /platform/maps/geocode:
+    get: { summary: Geocode an address via Google Maps Geocoding API, security: [{ bearerAuth: [] }, { cookieAuth: [] }], responses: { '200': { description: OK }, '501': { description: Google Maps API not configured } } }
+  /platform/maps/distance:
+    get: { summary: "Compute road distance and duration (lng,lat pairs) via Google Maps Distance Matrix API", security: [{ bearerAuth: [] }, { cookieAuth: [] }], responses: { '200': { description: OK }, '501': { description: Google Maps API not configured } } }
+  /auth/fcm-token:
+    post: { summary: Register or refresh device FCM push token bound to current session, security: [{ bearerAuth: [] }, { cookieAuth: [] }], responses: { '200': { description: Saved } } }
+    delete: { summary: Delete device FCM push token (or all tokens for current session), security: [{ bearerAuth: [] }, { cookieAuth: [] }], responses: { '204': { description: Deleted } } }
+  /rider/location:
+    post: { summary: Push rider live GPS to Firebase RTDB with throttled Google Maps ETA refresh, security: [{ bearerAuth: [] }], responses: { '200': { description: Updated }, '501': { description: Firebase not configured } } }
+  /rider/location/{bookingId}:
+    delete: { summary: Clear booking live tracking node from Firebase RTDB, security: [{ bearerAuth: [] }, { cookieAuth: [] }], responses: { '200': { description: Cleared } } }

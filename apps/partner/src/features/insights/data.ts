@@ -1,5 +1,6 @@
 import { docState, inr } from '@core/rules';
 import { categories, type CategoryId } from '../../categories/registry';
+import { isMobileApiConfigured } from '@core/api';
 import { settle } from '../../engines/money';
 import { listingHidden, openDisputesCount, type State } from '../../lib/store';
 
@@ -420,12 +421,16 @@ export function formatDurationSec(seconds: number): string {
 
 export function buildInsightsSnapshot(state: State, period: PeriodId): InsightsSnapshot {
   const periodMeta = PERIOD_OPTIONS.find(p => p.id === period) ?? PERIOD_OPTIONS[0]!;
-  const series = period === 'week' ? WEEK_SERIES : period === 'month' ? MONTH_SERIES : QUARTER_SERIES;
+  const rawSeries = period === 'week' ? WEEK_SERIES : period === 'month' ? MONTH_SERIES : QUARTER_SERIES;
+  // Never emit fabricated revenue/orders charts in server mode (fixes A22).
+  const series = isMobileApiConfigured()
+    ? rawSeries.map(d => ({ ...d, orders: 0, prevOrders: 0, rev: 0, prevRev: 0, cancelled: 0, avgResponseSec: 0 }))
+    : rawSeries;
   const terms = categoryTerms(state.category);
   const cat = state.category ? categories[state.category] : undefined;
   const branches = state.branches ?? [];
   const activeBranch = branches.find(b => b.id === state.activeBranchId) ?? branches[0];
-  const city = state.business?.city?.trim() || activeBranch?.city || 'Vadodara';
+  const city = state.business?.city?.trim() || activeBranch?.city || '';
 
   // Period totals
   const orders = series.reduce((s, d) => s + d.orders, 0);
@@ -440,10 +445,11 @@ export function buildInsightsSnapshot(state: State, period: PeriodId): InsightsS
   const avgOrderValue = orders ? Math.round(rev / orders) : 0;
   const prevAvgOrderValue = prevOrders ? Math.round(prevRev / prevOrders) : 0;
 
-  const repeatRate = period === 'week' ? 38 : period === 'month' ? 44 : 47;
-  const prevRepeatRate = period === 'week' ? 34 : period === 'month' ? 40 : 41;
+  const isServer = isMobileApiConfigured();
+  const repeatRate = isServer ? 0 : period === 'week' ? 38 : period === 'month' ? 44 : 47;
+  const prevRepeatRate = isServer ? 0 : period === 'week' ? 34 : period === 'month' ? 40 : 41;
   const cancellationRate = orders ? Math.round((cancelledCount / orders) * 1000) / 10 : 0;
-  const prevCancellationRate = period === 'week' ? 2.6 : period === 'month' ? 2.4 : 2.2;
+  const prevCancellationRate = isServer ? 0 : period === 'week' ? 2.6 : period === 'month' ? 2.4 : 2.2;
 
   const peakRaw = series.reduce((best, d) => (d.rev > best.rev ? d : best), series[0]!);
   const peakPoint = {

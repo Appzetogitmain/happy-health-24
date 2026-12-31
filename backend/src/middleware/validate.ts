@@ -14,6 +14,10 @@ export type ValidatedRequestData<T extends RequestSchemas> = {
   params: T['params'] extends z.ZodType ? z.infer<T['params']> : unknown;
 };
 
+export function getValidated<T extends RequestSchemas>(res: Response): ValidatedRequestData<T> {
+  return (res.locals.validated ?? {}) as ValidatedRequestData<T>;
+}
+
 export function validate<T extends RequestSchemas>(schemas: T) {
   return (req: Request, res: Response, next: NextFunction): void => {
     try {
@@ -35,7 +39,8 @@ export function validate<T extends RequestSchemas>(schemas: T) {
       next();
     } catch (err) {
       if (err instanceof ZodError) {
-        next(new HttpError(400, 'Validation failed', z.flattenError(err)));
+        // Return field/form messages only; never echo submitted input values.
+        next(new HttpError(400, 'Validation failed', z.flattenError(err), 'VALIDATION_FAILED'));
         return;
       }
       next(err);

@@ -1,206 +1,374 @@
+import { ChevronRight, Menu, Moon, Sun, X } from 'lucide-react';
+import { useState } from 'react';
+import { FaqSection } from '../landing/components/FaqSection';
+import { FooterSection } from '../landing/components/FooterSection';
 import {
-  Activity,
-  Bike,
-  ChevronRight,
-  Database,
-  RefreshCw,
-  ShieldCheck,
-  Stethoscope,
-  UserRound,
-} from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { fetchHealth, fetchPlatformConfig, type HealthResponse, type PlatformConfig } from '../lib/api';
-
-const portals = [
-  {
-    to: '/user',
-    title: 'User portal',
-    description: 'Doctors, pharmacy, labs, ambulance, health locker and family cluster.',
-    icon: UserRound,
-  },
-  {
-    to: '/partner',
-    title: 'Partner portal',
-    description: 'KYC onboarding, slots, consults, e-prescriptions, bidding and payout ledger.',
-    icon: Stethoscope,
-  },
-  {
-    to: '/rider',
-    title: 'Rider portal',
-    description: 'Doorstep tasks, 4-digit OTP handovers, vitals logs and COD ledger.',
-    icon: Bike,
-  },
-  {
-    to: '/admin',
-    title: 'Admin panel',
-    description: 'Staff RBAC, verifications, categories, finance, disputes and platform flags.',
-    icon: ShieldCheck,
-  },
-];
-
-type LoadState = 'loading' | 'ready' | 'error';
+  FamilyClusterCard,
+  HeroPhonePreview,
+  PharmacyBidPhonePreview,
+  QuickCarePhonePreview,
+  TrendsPhonePreview,
+} from '../landing/components/PhoneShowcase';
+import { StoreBadge, StoreDownloadModal, type StorePlatform } from '../landing/components/StoreBadges';
+import { SectionBackdrop } from '../landing/components/SectionBackdrop';
+import { TeamNoteSection } from '../landing/components/TeamNoteSection';
+import { PASTEL_BG, TRUST_PILLARS } from '../landing/data';
+import { useTheme } from '../lib/theme';
 
 export function HomePage() {
-  const [loadState, setLoadState] = useState<LoadState>('loading');
-  const [health, setHealth] = useState<HealthResponse | null>(null);
-  const [config, setConfig] = useState<PlatformConfig | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const { theme, toggleTheme } = useTheme();
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [modalOpen, setModalOpen] = useState(false);
+  const [modalPlatform, setModalPlatform] = useState<StorePlatform>('ios');
+  const [faqFocusId, setFaqFocusId] = useState<string>('getting-started');
 
-  const checkBackend = useCallback(async (signal?: AbortSignal) => {
-    setLoadState('loading');
-    setError(null);
-    try {
-      const [healthData, configData] = await Promise.all([
-        fetchHealth(signal),
-        fetchPlatformConfig(signal),
-      ]);
-      setHealth(healthData);
-      setConfig(configData);
-      setLoadState('ready');
-    } catch (err) {
-      if (signal?.aborted) {
-        return;
-      }
-      setHealth(null);
-      setConfig(null);
-      setError(err instanceof Error ? err.message : 'Unable to reach backend API');
-      setLoadState('error');
-    }
-  }, []);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    void checkBackend(controller.signal);
-    return () => controller.abort();
-  }, [checkBackend]);
-
-  const dbConnected = health?.database.state === 'connected';
+  const openStoreModal = (platform: StorePlatform) => {
+    setModalPlatform(platform);
+    setModalOpen(true);
+  };
 
   return (
-    <div className="space-y-6">
-      <section className="rounded-xl border border-hh-line bg-hh-surface p-5 sm:p-6">
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          <div className="space-y-1">
-            <span className="inline-flex items-center rounded-md bg-hh-tint px-2 py-0.5 text-xs font-semibold text-hh-link">
-              Web &amp; Admin foundation
+    <div className="min-h-screen overflow-x-clip bg-hh-paper text-hh-ink">
+      {/* Quiet Header */}
+      <header className="sticky top-0 z-30 border-b border-hh-line/70 bg-hh-paper/90 backdrop-blur-md">
+        <div className="mx-auto flex h-14 max-w-[1260px] items-center justify-between gap-4 px-5 sm:px-8 lg:px-10">
+          <a href="#" className="flex items-center gap-2.5 shrink-0">
+            <span className="flex h-8 w-8 items-center justify-center rounded-lg border border-hh-line bg-white p-1 shadow-2xs">
+              <img src="/logo-mark.svg" alt="Happy Health 24" className="h-full w-full" />
             </span>
-            <h1 className="text-xl font-bold tracking-tight text-hh-ink sm:text-2xl">
-              Happy Health 24 MERN workspace
-            </h1>
-            <p className="max-w-2xl text-sm text-hh-sub">
-              Frontend and backend are wired together for all four web portals. Start the Express
-              API and MongoDB to confirm end-to-end connectivity below.
-            </p>
-          </div>
+            <span className="font-display text-[16px] font-bold tracking-tight text-hh-ink">
+              Happy Health 24
+            </span>
+          </a>
 
-          <button
-            type="button"
-            onClick={() => void checkBackend()}
-            disabled={loadState === 'loading'}
-            className="inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-lg bg-hh-primary px-4 text-sm font-semibold text-white transition-opacity hover:opacity-90 disabled:opacity-60 cursor-pointer"
-          >
-            <RefreshCw className={`h-4 w-4 ${loadState === 'loading' ? 'animate-spin' : ''}`} />
-            Recheck API
-          </button>
-        </div>
+          <nav className="hidden items-center gap-7 text-[13.5px] font-medium text-hh-sub md:flex" aria-label="Primary">
+            <a href="#features" className="transition-colors hover:text-hh-ink">
+              Features
+            </a>
+            <a href="#family-care" className="transition-colors hover:text-hh-ink">
+              Family Care
+            </a>
+            <a href="#pharmacy-bids" className="transition-colors hover:text-hh-ink">
+              Pharmacy Bids
+            </a>
+            <a href="#team-note" className="transition-colors hover:text-hh-ink">
+              Our Story
+            </a>
+            <a href="#faq" className="transition-colors hover:text-hh-ink">
+              FAQ
+            </a>
+          </nav>
 
-        <div className="mt-5 grid gap-3 sm:grid-cols-3">
-          <div className="rounded-lg border border-hh-line bg-hh-bg p-3.5">
-            <div className="flex items-center gap-2 text-xs font-medium text-hh-sub">
-              <Activity className="h-4 w-4 text-hh-link" />
-              Backend API
-            </div>
-            <div className="mt-1.5 text-sm font-semibold text-hh-ink">
-              {loadState === 'loading' && 'Checking /api/v1/health...'}
-              {loadState === 'ready' && `Online (${health?.environment ?? 'dev'})`}
-              {loadState === 'error' && 'Unreachable'}
-            </div>
-            <div className="mt-0.5 text-xs text-hh-sub">
-              {loadState === 'ready'
-                ? `v${health?.version} • up ${health?.uptimeSeconds}s`
-                : loadState === 'error'
-                  ? error
-                  : 'Waiting for response'}
-            </div>
-          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={toggleTheme}
+              className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-hh-line bg-hh-surface text-hh-sub transition-colors hover:text-hh-ink cursor-pointer"
+              aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+            >
+              {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+            </button>
 
-          <div className="rounded-lg border border-hh-line bg-hh-bg p-3.5">
-            <div className="flex items-center gap-2 text-xs font-medium text-hh-sub">
-              <Database className="h-4 w-4 text-hh-link" />
-              MongoDB status
+            <div className="hidden sm:flex items-center gap-1.5">
+              <StoreBadge platform="ios" size="sm" onClick={openStoreModal} />
+              <StoreBadge platform="android" size="sm" onClick={openStoreModal} />
             </div>
-            <div className="mt-1.5 flex items-center gap-2 text-sm font-semibold text-hh-ink">
-              <span
-                className={[
-                  'inline-block h-2 w-2 rounded-full',
-                  loadState === 'loading'
-                    ? 'bg-hh-highlight'
-                    : dbConnected
-                      ? 'bg-hh-good'
-                      : 'bg-hh-amber',
-                ].join(' ')}
-              />
-              {loadState === 'loading' && 'Checking...'}
-              {loadState === 'ready' && (health?.database.state ?? 'unknown')}
-              {loadState === 'error' && 'Unknown'}
-            </div>
-            <div className="mt-0.5 text-xs text-hh-sub">
-              {dbConnected
-                ? 'Mongoose connection ready'
-                : 'Start MongoDB or set MONGODB_URI in backend/.env'}
-            </div>
-          </div>
 
-          <div className="rounded-lg border border-hh-line bg-hh-bg p-3.5">
-            <div className="flex items-center gap-2 text-xs font-medium text-hh-sub">
-              <Bike className="h-4 w-4 text-hh-link" />
-              Web live tracking flag
-            </div>
-            <div className="mt-1.5 text-sm font-semibold text-hh-ink">
-              {config
-                ? config.features.webLiveTrackingEnabled
-                  ? 'Enabled'
-                  : 'Disabled (default)'
-                : loadState === 'loading'
-                  ? 'Loading...'
-                  : 'Unavailable'}
-            </div>
-            <div className="mt-0.5 text-xs text-hh-sub">
-              {config ? `Source: ${config.source}` : 'Controlled from Admin settings'}
-            </div>
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(v => !v)}
+              className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-hh-line bg-hh-surface text-hh-ink md:hidden cursor-pointer"
+              aria-label="Toggle menu"
+              aria-expanded={mobileMenuOpen}
+            >
+              {mobileMenuOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
+            </button>
           </div>
         </div>
-      </section>
 
-      <section className="space-y-3">
-        <h2 className="text-base font-bold text-hh-ink">Integrated portals</h2>
-        <div className="grid gap-3 sm:grid-cols-2">
-          {portals.map(portal => {
-            const Icon = portal.icon;
-            return (
-              <Link
-                key={portal.to}
-                to={portal.to}
-                className="group flex items-start justify-between gap-3 rounded-xl border border-hh-line bg-hh-surface p-4 transition-colors hover:border-hh-tint-line hover:bg-hh-tint/40"
+        {mobileMenuOpen && (
+          <div className="border-t border-hh-line bg-hh-surface px-5 py-4 md:hidden">
+            <div className="flex flex-col gap-3 text-sm font-medium text-hh-ink">
+              <a href="#features" onClick={() => setMobileMenuOpen(false)}>
+                Features
+              </a>
+              <a href="#family-care" onClick={() => setMobileMenuOpen(false)}>
+                Family Care
+              </a>
+              <a href="#pharmacy-bids" onClick={() => setMobileMenuOpen(false)}>
+                Pharmacy Bids
+              </a>
+              <a href="#team-note" onClick={() => setMobileMenuOpen(false)}>
+                Our Story
+              </a>
+              <a href="#faq" onClick={() => setMobileMenuOpen(false)}>
+                FAQ
+              </a>
+              <div className="flex flex-wrap gap-2 pt-2">
+                <StoreBadge platform="ios" size="sm" onClick={openStoreModal} />
+                <StoreBadge platform="android" size="sm" onClick={openStoreModal} />
+              </div>
+            </div>
+          </div>
+        )}
+      </header>
+
+      <main>
+        {/* 1. Hero Section — Fits cleanly on a single laptop screen */}
+        <section className="relative flex items-center overflow-hidden bg-hh-paper bg-hh-hero-wash py-7 sm:py-9 lg:min-h-[min(calc(100svh-56px),700px)] lg:py-4">
+          <SectionBackdrop variant="hero" />
+          <div className="relative mx-auto grid w-full max-w-[1260px] grid-cols-1 items-center gap-8 px-5 sm:px-8 lg:grid-cols-12 lg:gap-6 lg:px-10">
+            <div className="min-w-0 lg:col-span-5 space-y-4">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-hh-tint-line bg-hh-tint/60 px-3 py-1 text-[12px] font-medium text-hh-link">
+                Available on iOS &amp; Android
+              </span>
+
+              <h1 className="font-display text-[2.2rem] leading-[1.06] font-extrabold tracking-[-0.035em] text-hh-ink sm:text-[2.85rem] xl:text-[3.35rem]">
+                Your family’s care,{' '}
+                <span className="block text-hh-primary">all in one place.</span>
+              </h1>
+
+              <p className="max-w-[490px] text-[15px] leading-[1.6] text-hh-sub sm:text-[16px]">
+                Book verified doctors, compare local pharmacy quotes, schedule home lab
+                collections, and dispatch ambulances—built for patients, partners, and riders
+                across India.
+              </p>
+
+              <div className="flex flex-wrap items-center gap-3 pt-1">
+                <StoreBadge platform="ios" onClick={openStoreModal} />
+                <StoreBadge platform="android" onClick={openStoreModal} />
+              </div>
+
+              <div className="space-y-1.5 pt-1">
+                <p className="text-[12px] text-hh-sub">
+                  Free for patients and families · 22 Indian languages
+                </p>
+                <a
+                  href="#family-care"
+                  className="inline-flex items-center gap-1 text-[12.5px] font-semibold text-hh-ink transition-colors hover:text-hh-link"
+                >
+                  <span>Caring for parents in India? See how Family Cluster works</span>
+                  <ChevronRight className="h-3.5 w-3.5 shrink-0" />
+                </a>
+              </div>
+            </div>
+
+            <div className="lg:col-span-7">
+              <HeroPhonePreview />
+            </div>
+          </div>
+        </section>
+
+        {/* Hairline Divider */}
+        <div className="mx-auto max-w-[1260px] px-5 sm:px-8 lg:px-10">
+          <div className="border-t border-hh-line/80" />
+        </div>
+
+        {/* 2. Family & NRI Cluster Split */}
+        <section id="family-care" className="scroll-mt-16 bg-hh-surface py-16 sm:py-20">
+          <div className="mx-auto grid max-w-[1260px] grid-cols-1 items-center gap-10 px-5 sm:px-8 lg:grid-cols-12 lg:gap-12 lg:px-10">
+            <div className="lg:col-span-5 space-y-4">
+              <h2 className="font-display text-[1.9rem] leading-[1.1] font-bold tracking-[-0.03em] text-hh-ink sm:text-[2.35rem]">
+                Care for parents.{' '}
+                <span className="block text-hh-primary">Keep everyone in the loop.</span>
+              </h2>
+              <p className="max-w-[440px] text-[15px] leading-[1.65] text-hh-sub">
+                When a blood sample is collected in Vadodara while you are at work—or abroad—your
+                Family Cluster sees every visit, prescription quote, and report update in real
+                time.
+              </p>
+              <a
+                href="#faq"
+                onClick={() => setFaqFocusId('family-nri')}
+                className="inline-flex items-center gap-1 text-[13px] font-semibold text-hh-ink transition-colors hover:text-hh-link"
               >
-                <div className="flex items-start gap-3">
-                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-hh-tint-line bg-hh-tint text-hh-link">
-                    <Icon className="h-5 w-5" />
-                  </div>
-                  <div>
-                    <div className="text-sm font-semibold text-hh-ink">{portal.title}</div>
-                    <p className="mt-0.5 text-xs leading-relaxed text-hh-sub">
-                      {portal.description}
-                    </p>
+                <span>See how Family Cluster works</span>
+                <ChevronRight className="h-3.5 w-3.5" />
+              </a>
+            </div>
+
+            <div className="lg:col-span-7">
+              <FamilyClusterCard />
+            </div>
+          </div>
+        </section>
+
+        <div className="mx-auto max-w-[1260px] px-5 sm:px-8 lg:px-10">
+          <div className="border-t border-hh-line/80" />
+        </div>
+
+        {/* 3. Health Locker & Care Patterns (Phone Left, Text Right) */}
+        <section id="features" className="relative scroll-mt-16 overflow-hidden bg-hh-band-cool py-16 sm:py-20">
+          <SectionBackdrop variant="left" />
+          <div className="relative mx-auto grid max-w-[1260px] grid-cols-1 items-center gap-10 px-5 sm:px-8 lg:grid-cols-12 lg:gap-12 lg:px-10">
+            <div className="order-2 lg:order-1 lg:col-span-6">
+              <TrendsPhonePreview />
+            </div>
+
+            <div className="order-1 lg:order-2 lg:col-span-6 lg:pl-6 space-y-4">
+              <h2 className="font-display text-[1.9rem] leading-[1.1] font-bold tracking-[-0.03em] text-hh-ink sm:text-[2.35rem]">
+                When visits stack up,{' '}
+                <span className="block text-hh-primary">your records don’t blur.</span>
+              </h2>
+              <p className="max-w-[460px] text-[15px] leading-[1.65] text-hh-sub">
+                Keep prescriptions, diagnostic PDFs, and child immunization schedules inside your
+                PIN-protected Health Locker. Share time-limited access with any specialist before
+                a consultation begins.
+              </p>
+            </div>
+          </div>
+        </section>
+
+        <div className="mx-auto max-w-[1260px] px-5 sm:px-8 lg:px-10">
+          <div className="border-t border-hh-line/80" />
+        </div>
+
+        {/* 4. Interactive Quick Care (Text Left, Interactive Phone Right) */}
+        <section id="quick-care" className="relative scroll-mt-16 overflow-hidden bg-hh-surface py-16 sm:py-20">
+          <SectionBackdrop variant="right" />
+          <div className="relative mx-auto grid max-w-[1260px] grid-cols-1 items-center gap-10 px-5 sm:px-8 lg:grid-cols-12 lg:gap-12 lg:px-10">
+            <div className="lg:col-span-6 space-y-4">
+              <h2 className="font-display text-[1.9rem] leading-[1.1] font-bold tracking-[-0.03em] text-hh-ink sm:text-[2.35rem]">
+                Fast booking.{' '}
+                <span className="block text-hh-primary">Even when it’s urgent.</span>
+              </h2>
+              <p className="max-w-[470px] text-[15px] leading-[1.65] text-hh-sub">
+                Every action is laid out clearly for high-stress moments—start a video call, upload
+                a prescription photo for Help Me Book, dispatch a private ambulance, or trigger a
+                double-tap Family SOS.
+              </p>
+              <div className="flex flex-wrap items-center gap-x-5 gap-y-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => openStoreModal('ios')}
+                  className="inline-flex items-center gap-1 text-[13px] font-semibold text-hh-ink transition-colors hover:text-hh-link cursor-pointer"
+                >
+                  <span>Download for iOS &amp; Android</span>
+                  <ChevronRight className="h-3.5 w-3.5" />
+                </button>
+                <a
+                  href="#faq"
+                  onClick={() => setFaqFocusId('ambulance-108')}
+                  className="inline-flex items-center gap-1 text-[13px] font-semibold text-hh-ink transition-colors hover:text-hh-link"
+                >
+                  <span>108/112 &amp; dispatch guide</span>
+                  <ChevronRight className="h-3.5 w-3.5" />
+                </a>
+              </div>
+            </div>
+
+            <div className="lg:col-span-6">
+              <QuickCarePhonePreview />
+            </div>
+          </div>
+        </section>
+
+        <div className="mx-auto max-w-[1260px] px-5 sm:px-8 lg:px-10">
+          <div className="border-t border-hh-line/80" />
+        </div>
+
+        {/* 5. Pharmacy Bidding & 4-Digit OTP Handshake */}
+        <section id="pharmacy-bids" className="relative scroll-mt-16 overflow-hidden bg-hh-band-mint py-16 sm:py-20">
+          <SectionBackdrop variant="left" />
+          <div className="relative mx-auto grid max-w-[1260px] grid-cols-1 items-center gap-10 px-5 sm:px-8 lg:grid-cols-12 lg:gap-12 lg:px-10">
+            <div className="order-2 lg:order-1 lg:col-span-6">
+              <PharmacyBidPhonePreview />
+            </div>
+
+            <div className="order-1 lg:order-2 lg:col-span-6 lg:pl-6 space-y-5">
+              <h2 className="font-display text-[1.9rem] leading-[1.1] font-bold tracking-[-0.03em] text-hh-ink sm:text-[2.35rem]">
+                Local chemists bid.{' '}
+                <span className="block text-hh-primary">You verify the door.</span>
+              </h2>
+              <p className="max-w-[470px] text-[15px] leading-[1.65] text-hh-sub">
+                Instead of guessing prices, send one prescription to nearby licensed pharmacies.
+                Compare quotes and generic alternatives before paying, then verify handover with an
+                in-app 4-digit OTP.
+              </p>
+
+              <ol className="space-y-3 pt-1">
+                {[
+                  'Upload your prescription once to nearby verified stores',
+                  'Compare real quotes, delivery times, and generic salts',
+                  'Confirm doorstep delivery or home visit with a 4-digit code',
+                ].map((step, i) => (
+                  <li key={step} className="flex items-center gap-3 text-[13.5px] font-medium text-hh-ink">
+                    <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-hh-primary text-[11px] font-bold text-white">
+                      {i + 1}
+                    </span>
+                    <span>{step}</span>
+                  </li>
+                ))}
+              </ol>
+
+              <a
+                href="#faq"
+                onClick={() => setFaqFocusId('safety-privacy')}
+                className="inline-flex items-center gap-1 text-[13px] font-semibold text-hh-ink transition-colors hover:text-hh-link"
+              >
+                <span>How OTP handshakes protect patients &amp; payouts</span>
+                <ChevronRight className="h-3.5 w-3.5" />
+              </a>
+            </div>
+          </div>
+        </section>
+
+        <div className="mx-auto max-w-[1260px] px-5 sm:px-8 lg:px-10">
+          <div className="border-t border-hh-line/80" />
+        </div>
+
+        {/* 6. "What matters when you actually use it" 2x2 Grid */}
+        <section className="bg-hh-surface py-16 sm:py-20">
+          <div className="mx-auto max-w-[1260px] px-5 sm:px-8 lg:px-10">
+            <h2 className="font-display max-w-[420px] text-[1.9rem] leading-[1.12] font-bold tracking-[-0.03em] text-hh-ink sm:text-[2.25rem]">
+              What matters when you actually use it
+            </h2>
+
+            <div className="mt-10 grid grid-cols-1 gap-5 sm:grid-cols-2">
+              {TRUST_PILLARS.map(item => (
+                <div
+                  key={item.title}
+                  className="rounded-2xl border border-hh-line bg-hh-paper p-6 transition-colors hover:border-hh-tint-line"
+                >
+                  <div className="flex items-start gap-4">
+                    <div
+                      className={[
+                        'flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-hh-line/80 p-1.5',
+                        PASTEL_BG[item.tone],
+                      ].join(' ')}
+                    >
+                      <img src={item.icon} alt="" className="h-full w-full object-contain" />
+                    </div>
+                    <div>
+                      <h3 className="font-display text-[15.5px] font-bold text-hh-ink">
+                        {item.title}
+                      </h3>
+                      <p className="mt-1.5 text-[13.5px] leading-relaxed text-hh-sub">
+                        {item.description}
+                      </p>
+                    </div>
                   </div>
                 </div>
-                <ChevronRight className="mt-1 h-4 w-4 shrink-0 text-hh-sub transition-transform group-hover:translate-x-0.5 group-hover:text-hh-link" />
-              </Link>
-            );
-          })}
-        </div>
-      </section>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        {/* 7. Soft Atmospheric Band — A Note from the Team */}
+        <TeamNoteSection />
+
+        {/* 8. Simple Compact FAQ */}
+        <FaqSection focusId={faqFocusId} />
+      </main>
+
+      {/* Unified App Download CTA + Modern Footer */}
+      <FooterSection onOpenStore={openStoreModal} />
+
+      <StoreDownloadModal
+        open={modalOpen}
+        initialPlatform={modalPlatform}
+        onClose={() => setModalOpen(false)}
+      />
     </div>
   );
 }

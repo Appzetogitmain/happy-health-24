@@ -18,4 +18,4 @@ export const auth = {
 
 export const softShadow = { boxShadow: '0 2px 10px rgba(14, 110, 133, 0.10)' } as const;
 
-export const DEMO_OTP = '1234';
+export const DEMO_OTP = '123456';

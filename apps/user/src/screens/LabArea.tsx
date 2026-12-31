@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Pressable, Share, View } from 'react-native';
 import {
   CalendarDays,
@@ -33,6 +33,7 @@ import {
 import {
   Card,
   Code,
+  Empty,
   Grid,
   IconBox,
   Item,
@@ -55,6 +56,8 @@ import { DayPicker, DemoNext, demoOnly, MapScreen, Missing, Screen } from '../co
 import { useBeneficiary } from '../components/Beneficiary';
 import { CabLinks, openMap } from '../components/Places';
 import { labOf, labs, labSections, labTimes, testOf, tests, type LabTest } from '../data/catalog';
+import { fetchCatalog, fetchOfferings, isUserApiConfigured, type LiveOffering } from '../lib/api';
+import { LiveBookingSheet } from '../components/LiveBookingSheet';
 import { useNav, type ScreenProps } from '../navigation/routes';
 import { changeBooking, useDemo, type BillLine, type Demo, type HealthRecord } from '../store/demo';
 import { useSession } from '../store/session';
@@ -88,8 +91,75 @@ export function LabHomeScreen() {
   const nav = useNav();
   const tx = useTx();
   const { demo } = useDemo();
+  const isServer = isUserApiConfigured();
   const [text, setText] = useState('');
   const [open, setOpen] = useState<string[]>(['pathology']);
+  const [liveTests, setLiveTests] = useState<Array<{ id: string; name: string; description: string }>>([]);
+  const [liveOfferings, setLiveOfferings] = useState<LiveOffering[]>([]);
+  const [selectedOffering, setSelectedOffering] = useState<LiveOffering | null>(null);
+  const [loading, setLoading] = useState(isServer);
+
+  useEffect(() => {
+    if (!isServer) return;
+    Promise.all([fetchCatalog('laboratory'), fetchOfferings('laboratory')])
+      .then(([cat, off]) => {
+        setLiveTests(cat.items);
+        setLiveOfferings(off.items);
+      })
+      .catch(() => {})
+      .finally(() => setLoading(false));
+  }, [isServer]);
+
+  if (isServer) {
+    const q = text.trim().toLowerCase();
+    const testsShown = q ? liveTests.filter(t => `${t.name} ${t.description}`.toLowerCase().includes(q)) : liveTests;
+    return (
+      <Screen
+        title={tx('Lab tests')}
+        top={<SearchBox value={text} onChange={setText} placeholder={tx('Search lab tests')} />}>
+        <Section>
+          <SectionTitle title={tx('Available lab offerings')} />
+          {loading ? (
+            <T color={colors.sub}>{tx('Loading lab tests...')}</T>
+          ) : liveOfferings.length === 0 ? (
+            <Empty
+              image="lab"
+              title={tx('No labs live yet')}
+              text={tx('Once laboratories are approved on the server, prices and slots will appear here.')}
+            />
+          ) : (
+            liveOfferings.map((o, i) => (
+              <Item
+                key={o.id}
+                first={i === 0}
+                title={o.title}
+                text={`${o.orgDisplayName ?? tx('Approved lab')} · ₹${Math.round(o.priceMinor / 100)}${o.availableSlotsCount !== null ? ` · ${o.availableSlotsCount} slots` : ''}`}
+                right={<T weight={700} color={colors.link}>{tx('Book')}</T>}
+                onPress={() => setSelectedOffering(o)}
+              />
+            ))
+          )}
+        </Section>
+        {testsShown.length > 0 ? (
+          <Section>
+            <SectionTitle title={tx('Test catalog')} />
+            {testsShown.map((t, i) => (
+              <Item key={t.id} first={i === 0} title={t.name} text={t.description} />
+            ))}
+          </Section>
+        ) : null}
+        <LiveBookingSheet
+          offering={selectedOffering}
+          onClose={() => setSelectedOffering(null)}
+          onBooked={() => {
+            setSelectedOffering(null);
+            nav.navigate('Main', { screen: 'bookings' });
+          }}
+        />
+      </Screen>
+    );
+  }
+
   const q = text.trim().toLowerCase();
   const found = q ? tests.filter(t => `${t.name} ${t.about} ${t.includes.join(' ')}`.toLowerCase().includes(q)) : [];
   const foundLabs = q ? labs.filter(l => l.name.toLowerCase().includes(q)) : [];
