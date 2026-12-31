@@ -1,4 +1,4 @@
-import { ArrowRight, KeyRound, ShieldCheck } from 'lucide-react';
+import { ArrowRight, Eye, EyeOff, KeyRound, ShieldCheck } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAdmin } from '../store/adminStore';
@@ -11,6 +11,7 @@ export function AdminLoginPage() {
   const [step, setStep] = useState<'credentials' | 'otp'>('credentials');
   const [email, setEmail] = useState(isServer ? '' : 'ananya@happyhealth24.in');
   const [password, setPassword] = useState(isServer ? '' : 'demo-staff-pass');
+  const [showPassword, setShowPassword] = useState(false);
   const [otp, setOtp] = useState('123456');
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -103,12 +104,22 @@ export function AdminLoginPage() {
 
             <div>
               <label className="block text-xs font-medium text-hh-sub">Password</label>
-              <input
-                type="password"
-                value={password}
-                onChange={e => setPassword(e.target.value)}
-                className="mt-1 h-10 w-full rounded-lg border border-hh-line bg-hh-bg px-3 text-sm text-hh-ink focus:border-hh-primary focus:outline-none"
-              />
+              <div className="relative mt-1">
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  value={password}
+                  onChange={e => setPassword(e.target.value)}
+                  className="h-10 w-full rounded-lg border border-hh-line bg-hh-bg pl-3 pr-10 text-sm text-hh-ink focus:border-hh-primary focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword(v => !v)}
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-hh-sub hover:text-hh-ink cursor-pointer"
+                >
+                  {showPassword ? <EyeOff className="h-4 w-4" strokeWidth={1.5} /> : <Eye className="h-4 w-4" strokeWidth={1.5} />}
+                </button>
+              </div>
             </div>
 
             <button

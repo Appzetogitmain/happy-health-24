@@ -1,11 +1,51 @@
 import http from 'node:http';
 import { createApp } from '../app.js';
-import { connectDatabase, disconnectDatabase } from '../config/db.js';
+import { connectDatabase, disconnectDatabase, getDatabaseState } from '../config/db.js';
 import { env } from '../config/env.js';
-import { enableTestOtpSink } from '../modules/identity/otp.js';
+import { readRazorpayConfig } from '../modules/finance/razorpay.js';
+import { bootstrapOtpAdapter, enableTestOtpSink } from '../modules/identity/otp.js';
+import { getFirebaseApp, readFirebaseConfig } from '../modules/platform/firebase.js';
+import { readGoogleMapsKey } from '../modules/platform/maps.js';
+import { getUploadRoot } from '../modules/records/storage.js';
+
+function logServiceStatuses(liveOtp: 'smsindia' | null) {
+  const dbState = getDatabaseState();
+  const fbCfg = readFirebaseConfig();
+  let fbStatus = 'not configured';
+  if (fbCfg) {
+    try {
+      const app = getFirebaseApp();
+      fbStatus = app
+        ? `connected (FCM${fbCfg.databaseURL ? ' + RTDB' : ', no RTDB URL'})`
+        : 'not configured';
+    } catch (err) {
+      fbStatus = `error (${err instanceof Error ? err.message : String(err)})`;
+    }
+  }
+  const rzp = readRazorpayConfig();
+  const rzpStatus = rzp
+    ? `configured${rzp.webhookSecret ? ' (webhook ready)' : ' (no webhook secret)'}`
+    : 'not configured';
+  const otpStatus = liveOtp
+    ? liveOtp
+    : !env.isProduction && (env.ALLOW_TEST_AUTH_SINK || env.NODE_ENV === 'development')
+      ? 'dev sink (123456)'
+      : 'not configured';
+
+  console.log('[services] Status:');
+  console.log(`  - MongoDB:      ${dbState}`);
+  console.log(`  - Firebase:     ${fbStatus}`);
+  console.log(`  - OTP/SMS:      ${otpStatus}`);
+  console.log(`  - Razorpay:     ${rzpStatus}`);
+  console.log(`  - Google Maps:  ${readGoogleMapsKey() ? 'configured' : 'not configured'}`);
+  console.log(`  - File Storage: local (${getUploadRoot()})`);
+}
 
 async function bootstrap() {
-  if (!env.isProduction && (env.ALLOW_TEST_AUTH_SINK || env.NODE_ENV === 'development')) {
+  const liveOtp = bootstrapOtpAdapter();
+  if (liveOtp) {
+    console.log(`[auth] OTP delivery enabled via ${liveOtp}`);
+  } else if (!env.isProduction && (env.ALLOW_TEST_AUTH_SINK || env.NODE_ENV === 'development')) {
     enableTestOtpSink();
     console.warn('[auth] Non-production OTP sink enabled (development default code: 123456)');
   }
@@ -22,6 +62,8 @@ async function bootstrap() {
     }
     console.warn(`[mongo] Could not connect on startup (${message}). Continuing in degraded mode.`);
   }
+
+  logServiceStatuses(liveOtp);
 
   server.listen(env.PORT, () => {
     console.log(`[api] Happy Health 24 backend listening on http://localhost:${env.PORT}`);

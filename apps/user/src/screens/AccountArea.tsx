@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { PageBar } from '@shared/components/PageBar';
 import { useIsFocused } from '@react-navigation/native';
@@ -42,6 +42,7 @@ import { SampleMap } from '@shared/components/SampleMap';
 import { notify } from '@shared/components/Toast';
 import { languages, useTx } from '@shared/i18n';
 import { bookingPicture, demoOnly, MyFace, Screen, TabHeader } from '../components/Screen';
+import { deleteAddress, fetchAddresses, fetchPatients, isUserApiConfigured } from '../lib/api';
 import { useNav } from '../navigation/routes';
 import { billTotal, seniorMode, useDemo, usePeople, type Demo } from '../store/demo';
 import { useSession, type Consent } from '../store/session';
@@ -89,6 +90,9 @@ export function useAlerts(): AlertItem[] {
     image: 'helpdesk',
     open: () => nav.navigate('IssueStatus', { id: i.id }),
   }));
+  if (isUserApiConfigured()) {
+    return [...issues, ...live];
+  }
   return [
     ...issues,
     ...live,
@@ -286,7 +290,7 @@ export function AccountTab() {
           <Item
             left={<ServiceImage name="medicines" box={42} />}
             title={tx('Refill reminders')}
-            text={tx('{{n}} medicines', { n: 3 })}
+            text={tx('{{n}} medicines', { n: isUserApiConfigured() ? Object.keys(demo.refills).length : 3 })}
             onPress={() => nav.navigate('Refills')}
           />
         </View>
@@ -341,6 +345,21 @@ export function AddressesScreen() {
   const nav = useNav();
   const tx = useTx();
   const { set } = useDemo();
+  const { session } = useSession();
+  const isServer = isUserApiConfigured();
+  const [livePatientId, setLivePatientId] = useState<string | null>(null);
+  const [liveAddresses, setLiveAddresses] = useState<Array<{ id: string; label: string; line1: string; city: string; postalCode: string }>>([]);
+  useEffect(() => {
+    if (!isServer || !session.authToken) return;
+    fetchPatients(session.authToken)
+      .then(res => {
+        const self = res.items.find(p => p.kind === 'self') ?? res.items[0];
+        if (!self) return;
+        setLivePatientId(self.id);
+        return fetchAddresses(session.authToken!, self.id).then(a => setLiveAddresses(a.items));
+      })
+      .catch(() => {});
+  }, [isServer, session.authToken]);
   const [house, setHouse] = useState('');
   const [street, setStreet] = useState('');
   const [landmark, setLandmark] = useState('');
@@ -379,6 +398,34 @@ export function AddressesScreen() {
         </BottomBar>
       }>
       <SampleMap height={170} pin={[195, 150]} />
+      {isServer && liveAddresses.length > 0 && livePatientId ? (
+        <Section style={styles.form}>
+          <SectionTitle title={tx('Saved addresses')} />
+          {liveAddresses.map((addr, idx) => (
+            <Item
+              key={addr.id}
+              first={idx === 0}
+              left={<IconBox icon={MapPin} />}
+              title={addr.label}
+              text={`${addr.line1}, ${addr.city} ${addr.postalCode}`}
+              right={
+                <LinkText
+                  title={tx('Delete')}
+                  onPress={() => {
+                    if (!session.authToken) return;
+                    deleteAddress(session.authToken, livePatientId, addr.id)
+                      .then(() => {
+                        setLiveAddresses(prev => prev.filter(x => x.id !== addr.id));
+                        notify(tx('Address deleted'));
+                      })
+                      .catch(() => notify(tx('Could not delete address')));
+                  }}
+                />
+              }
+            />
+          ))}
+        </Section>
+      ) : null}
       <Section style={styles.form}>
         <Row>
           <MapPin size={17} color={colors.link} />

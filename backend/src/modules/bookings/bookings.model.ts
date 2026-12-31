@@ -108,6 +108,7 @@ const bookingQuoteSchema = new Schema(
     totalMinor: { type: Number, required: true, min: 0 },
     currency: { type: String, enum: ['INR'], default: 'INR', required: true },
     pricingPolicyVersion: { type: Number, required: true },
+    serviceMeta: { type: Schema.Types.Mixed, default: {} },
     status: { type: String, enum: ['open', 'accepted', 'expired'], default: 'open', required: true },
     expiresAt: { type: Date, required: true },
   },

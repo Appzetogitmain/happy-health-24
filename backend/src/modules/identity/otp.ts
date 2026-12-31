@@ -1,12 +1,13 @@
 import { env } from '../../config/env.js';
 import { HttpError } from '../../middleware/errorHandler.js';
 import type { ActorContext } from '../../shared/contracts.js';
+import { createSmsIndiaAdapter, readSmsIndiaConfig } from './smsIndia.js';
 
 export type OtpDeliveryMessage = {
   destination: string;
   code: string;
   actorContext: ActorContext;
-  purpose: 'login';
+  purpose: 'login' | 'password_reset';
   expiresInSeconds: number;
 };
 
@@ -32,6 +33,17 @@ export function setOtpDeliveryAdapter(adapter: OtpDeliveryAdapter | null): void 
     throw new Error('Cannot override OTP adapter dynamically in production');
   }
   activeAdapter = adapter ?? unconfiguredAdapter;
+}
+
+export function isOtpDeliveryConfigured(): boolean {
+  return activeAdapter !== unconfiguredAdapter;
+}
+
+export function bootstrapOtpAdapter(): 'smsindia' | null {
+  const cfg = readSmsIndiaConfig();
+  if (!cfg) return null;
+  activeAdapter = createSmsIndiaAdapter(cfg);
+  return 'smsindia';
 }
 
 export async function deliverOtp(message: OtpDeliveryMessage): Promise<void> {

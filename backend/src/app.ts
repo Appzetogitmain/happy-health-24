@@ -12,6 +12,7 @@ import jobRoutes from './modules/jobs/jobs.routes.js';
 import opsRoutes from './modules/ops/ops.routes.js';
 import patientRoutes from './modules/patients/patients.routes.js';
 import platformRoutes from './modules/platform/platform.routes.js';
+import trackingRoutes from './modules/platform/tracking.routes.js';
 import providerRoutes from './modules/providers/providers.routes.js';
 import recordRoutes from './modules/records/records.routes.js';
 import serviceRoutes from './modules/services/services.routes.js';
@@ -21,6 +22,9 @@ export function createApp() {
   const app = express();
 
   app.disable('x-powered-by');
+  if (env.TRUST_PROXY > 0) {
+    app.set('trust proxy', env.TRUST_PROXY);
+  }
   app.use(requestContext);
   app.use(helmet());
   app.use(
@@ -29,7 +33,14 @@ export function createApp() {
       credentials: true,
     }),
   );
-  app.use(express.json({ limit: '1mb' }));
+  app.use(
+    express.json({
+      limit: '15mb',
+      verify: (req, _res, buf) => {
+        (req as express.Request & { rawBody?: Buffer }).rawBody = buf;
+      },
+    }),
+  );
   app.use(express.urlencoded({ extended: true }));
   app.use(cookieParser());
 
@@ -43,6 +54,7 @@ export function createApp() {
 
   app.use('/api/v1/health', healthRoutes);
   app.use('/api/v1/platform', platformRoutes);
+  app.use('/api/v1', trackingRoutes);
   app.use('/api/v1', identityRoutes);
   app.use('/api/v1', patientRoutes);
   app.use('/api/v1', recordRoutes);

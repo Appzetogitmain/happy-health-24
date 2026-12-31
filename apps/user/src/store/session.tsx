@@ -2,6 +2,7 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { setLanguage, type LanguageCode } from '@shared/i18n';
 import { isUserApiConfigured, logoutPatientSession } from '../lib/api';
+import { unregisterUserFcmToken } from '../lib/firebase';
 
 export type Gender = 'male' | 'female' | 'other';
 export type Profile = {
@@ -84,7 +85,9 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   const logout = useCallback(() => {
     setSession(s => {
       if (isUserApiConfigured() && s.authToken) {
-        void logoutPatientSession(s.authToken).catch(() => {});
+        void unregisterUserFcmToken(s.authToken).finally(() => {
+          void logoutPatientSession(s.authToken!).catch(() => {});
+        });
       }
       return { ...emptySession, language: s.language, introSeen: true };
     });

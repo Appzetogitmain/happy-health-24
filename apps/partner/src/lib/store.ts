@@ -1,4 +1,5 @@
 import type { LanguageCode } from '@shared/i18n/languages';
+import { isMobileApiConfigured } from '@core/api';
 import { makeStore } from '@core/store';
 import { blocked, docState, type Doc } from '@core/rules';
 import {
@@ -178,34 +179,58 @@ export const initial: State = {
   approved: false,
   online: true,
   autoAssignStaff: false,
-  branches: defaultBranches,
-  activeBranchId: defaultBranches[0]!.id,
+  branches: isMobileApiConfigured() ? [] : defaultBranches,
+  activeBranchId: isMobileApiConfigured() ? '' : defaultBranches[0]!.id,
   deliverySettings: defaultDeliverySettings,
-  doctorSpecialty: 'General Medicine',
-  doctorSubSpecialty: 'Diabetes & Internal Care',
+  doctorSpecialty: '',
+  doctorSubSpecialty: '',
   doctorSlotLength: 15,
   doctorFollowUpDays: 7,
   weeklyOff: ['Sun'],
   schedule: defaultSchedule,
-  vehicles: defaultVehicles,
-  labSlots: defaultLabSlots,
+  vehicles: isMobileApiConfigured() ? [] : defaultVehicles,
+  labSlots: isMobileApiConfigured() ? [] : defaultLabSlots,
   bookings: [],
   services: [],
   staff: [],
   customStaffRoles: [],
-  payoutBatches: defaultBatches,
-  codFeeBalance: 180,
-  reviews: defaultReviews,
+  payoutBatches: isMobileApiConfigured() ? [] : defaultBatches,
+  codFeeBalance: isMobileApiConfigured() ? 0 : 180,
+  reviews: isMobileApiConfigured() ? [] : defaultReviews,
   disputes: [],
-  tickets: defaultTickets,
-  ads: defaultAds,
+  tickets: isMobileApiConfigured() ? [] : defaultTickets,
+  ads: isMobileApiConfigured() ? [] : defaultAds,
   waitlist: [],
   notifications: { whatsapp: true, orderAlerts: true, expiryReminders: true, payoutAlerts: true },
 };
 
-export const { Provider, useStore } = makeStore<State>('partner.v2', initial);
+export const { Provider, useStore } = makeStore<State>('partner.v2', initial, {
+  sanitizeOnLoad: (saved, fallback) => {
+    if (!isMobileApiConfigured()) {
+      return { ...fallback, ...saved };
+    }
+    // Strip stale offline sample collections in server mode; keep auth, prefs, and real org metadata.
+    return {
+      ...fallback,
+      language: saved.language,
+      theme: saved.theme,
+      contrast: saved.contrast,
+      textScale: saved.textScale,
+      phone: saved.phone,
+      verified: !!saved.authToken && !!saved.verified,
+      authToken: saved.authToken,
+      accountId: saved.accountId,
+      organizationId: saved.organizationId,
+      business: saved.business,
+      role: saved.role,
+      approved: saved.approved ?? false,
+      category: saved.category,
+      selectedCategories: saved.selectedCategories ?? [],
+    };
+  },
+});
 
-/** Puts the open service's work away and brings back the work of the next one, or its sample work the first time. */
+/** Puts the open service's work away and brings back the work of the next one, or its sample work only when offline. */
 const openWorkspace = (s: State, next: CategoryId | undefined): Partial<State> => {
   if (next === s.category) {
     return {};
@@ -214,14 +239,21 @@ const openWorkspace = (s: State, next: CategoryId | undefined): Partial<State> =
   if (s.category) {
     workspaces[s.category] = { bookings: s.bookings, services: s.services, staff: s.staff };
   }
-  const work: Workspace = (next && (workspaces[next] ?? categories[next])) || { bookings: [], services: [], staff: [] };
+  const isServer = isMobileApiConfigured();
+  const work: Workspace =
+    (next && (workspaces[next] ?? (isServer ? { bookings: [], services: [], staff: [] } : categories[next]))) || {
+      bookings: [],
+      services: [],
+      staff: [],
+    };
   return {
     category: next,
     workspaces,
     bookings: work.bookings,
     services: work.services,
     staff: work.staff,
-    ...(next ? { approved: true } : {}),
+    // Selecting a category NEVER auto-approves in server mode (fixes A10).
+    ...(!isServer && next ? { approved: true } : {}),
   };
 };
 

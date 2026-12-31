@@ -137,18 +137,15 @@ test('permissions cover all 7 admin roles and deny unknown or ungranted permissi
   assert.equal(err3, undefined);
 });
 
-test('rateLimit rejects requests past max within window', () => {
+test('rateLimit rejects requests past max within window', async () => {
   const mw = rateLimit({ windowMs: 60_000, max: 2, keyFn: () => 'same' });
-  const call = () => {
-    let err;
-    mw({}, {}, e => {
-      err = e;
+  const call = () =>
+    new Promise(resolve => {
+      mw({}, {}, e => resolve(e));
     });
-    return err;
-  };
-  assert.equal(call(), undefined);
-  assert.equal(call(), undefined);
-  const blocked = call();
+  assert.equal(await call(), undefined);
+  assert.equal(await call(), undefined);
+  const blocked = await call();
   assert.equal(blocked.statusCode, 429);
   assert.equal(blocked.code, 'RATE_LIMITED');
 });

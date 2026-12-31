@@ -1,4 +1,5 @@
-import type { LedgerAccountCode } from './finance.model.js';
+import type mongoose from 'mongoose';
+import { FinancialObligation, type LedgerAccountCode } from './finance.model.js';
 
 export type JournalLineInput = {
   accountCode: LedgerAccountCode;
@@ -61,4 +62,37 @@ export function computeAvailableRefundMinor(
   committedRefundsMinor: number,
 ): number {
   return Math.max(0, capturedMinor - committedRefundsMinor);
+}
+
+export function computePartnerPayableMinor(amounts: {
+  totalMinor: number;
+  platformFeeMinor: number;
+  taxMinor: number;
+}): number {
+  return Math.max(0, amounts.totalMinor - amounts.taxMinor - amounts.platformFeeMinor);
+}
+
+export async function ensurePartnerObligation(
+  booking: {
+    _id: mongoose.Types.ObjectId;
+    organizationId: mongoose.Types.ObjectId;
+    amounts?: { totalMinor: number; platformFeeMinor: number; taxMinor: number; currency?: string } | null;
+  },
+  session?: mongoose.ClientSession,
+): Promise<number> {
+  if (!booking.amounts) return 0;
+  const partnerMinor = computePartnerPayableMinor(booking.amounts);
+  await FinancialObligation.findOneAndUpdate(
+    { bookingId: booking._id, kind: 'partner_payout' },
+    {
+      $setOnInsert: {
+        organizationId: booking.organizationId,
+        amountMinor: partnerMinor,
+        currency: 'INR',
+        status: 'not_eligible',
+      },
+    },
+    { upsert: true, ...(session ? { session } : {}) },
+  );
+  return partnerMinor;
 }

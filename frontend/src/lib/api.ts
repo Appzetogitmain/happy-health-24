@@ -142,8 +142,25 @@ export function fetchMe(signal?: AbortSignal): Promise<{ account: SessionAccount
   return apiFetch<{ account: SessionAccount }>('/api/v1/me', { signal });
 }
 
-export function logoutSession(): Promise<void> {
-  return apiFetch<void>('/api/v1/auth/sessions/logout', { method: 'POST' });
+export function registerFcmToken(token: string, platform: 'android' | 'ios' | 'web' = 'web'): Promise<{ saved: boolean }> {
+  return apiFetch<{ saved: boolean }>('/api/v1/auth/fcm-token', {
+    method: 'POST',
+    body: JSON.stringify({ token, platform }),
+  });
+}
+
+export function deleteFcmToken(token?: string): Promise<void> {
+  return apiFetch<void>('/api/v1/auth/fcm-token', {
+    method: 'DELETE',
+    ...(token ? { body: JSON.stringify({ token }) } : {}),
+  });
+}
+
+export function logoutSession(fcmToken?: string): Promise<void> {
+  return apiFetch<void>('/api/v1/auth/sessions/logout', {
+    method: 'POST',
+    ...(fcmToken ? { body: JSON.stringify({ fcmToken }) } : {}),
+  });
 }
 
 export type CursorListResponse<T> = { items: T[]; nextCursor: string | null; hasMore: boolean };
@@ -253,10 +270,380 @@ export function fetchAdminBookings(signal?: AbortSignal): Promise<CursorListResp
   return apiFetch<CursorListResponse<AdminBookingItem>>('/api/v1/admin/bookings', { signal });
 }
 
+export type AdminObligationItem = {
+  id: string;
+  bookingId: string;
+  organizationId: string;
+  kind: string;
+  amountMinor: number;
+  currency: string;
+  status: string;
+  holdReason: string;
+};
+
+export type AdminCaseItem = {
+  id: string;
+  kind: string;
+  status: string;
+  subject: string;
+  bookingId: string | null;
+  obligationId: string | null;
+};
+
+export type AdminPrivacyRequestItem = {
+  id: string;
+  accountId: string;
+  type: string;
+  status: string;
+  reason: string;
+  holdReason: string;
+  requestedAt: string;
+};
+
+export function fetchAdminObligations(signal?: AbortSignal): Promise<{ items: AdminObligationItem[] }> {
+  return apiFetch<{ items: AdminObligationItem[] }>('/api/v1/admin/finance/obligations', { signal });
+}
+
+export function releaseAdminObligation(id: string, reason: string): Promise<{ id: string; status: string }> {
+  return apiFetch(`/api/v1/admin/finance/obligations/${id}/release`, {
+    method: 'POST',
+    body: JSON.stringify({ reason }),
+  });
+}
+
+export function scheduleAdminObligation(id: string): Promise<{ id: string; status: string }> {
+  return apiFetch(`/api/v1/admin/finance/obligations/${id}/schedule`, { method: 'POST' });
+}
+
+export function fetchAdminCases(signal?: AbortSignal): Promise<{ items: AdminCaseItem[] }> {
+  return apiFetch<{ items: AdminCaseItem[] }>('/api/v1/admin/cases', { signal });
+}
+
+export function resolveAdminCase(id: string, resolutionNote: string): Promise<{ id: string; status: string }> {
+  return apiFetch(`/api/v1/admin/cases/${id}/resolve`, {
+    method: 'POST',
+    body: JSON.stringify({ resolutionNote }),
+  });
+}
+
+export function fetchAdminPrivacyRequests(signal?: AbortSignal): Promise<{ items: AdminPrivacyRequestItem[] }> {
+  return apiFetch<{ items: AdminPrivacyRequestItem[] }>('/api/v1/admin/privacy-requests', { signal });
+}
+
+export type AdminContentItem = {
+  id: string;
+  slug: string;
+  locale: string;
+  version: number;
+  title: string;
+  status: string;
+};
+
+export type AdminFailedOutboxItem = {
+  eventId: string;
+  type: string;
+  aggregateType: string;
+  aggregateId: string;
+  attempts: number;
+  lastError: string | null;
+};
+
+export function fetchAdminContent(signal?: AbortSignal): Promise<{ items: AdminContentItem[] }> {
+  return apiFetch<{ items: AdminContentItem[] }>('/api/v1/admin/content', { signal });
+}
+
+export function createAdminContent(payload: { slug: string; locale: string; title: string; body: string }) {
+  return apiFetch<{ id: string; slug: string; version: number; status: string }>('/api/v1/admin/content', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function publishAdminContent(contentId: string) {
+  return apiFetch<{ id: string; status: string; version: number }>(`/api/v1/admin/content/${contentId}/publish`, {
+    method: 'POST',
+  });
+}
+
+export function fetchAdminPolicies(kind: 'pricing' | 'cancellation' | 'cod', signal?: AbortSignal) {
+  return apiFetch<{ items: Array<Record<string, unknown>> }>(`/api/v1/admin/policies/${kind}`, { signal });
+}
+
+export function createAdminPricingPolicy(payload: {
+  category: string;
+  platformFeeMinor: number;
+  platformFeeBps: number;
+  deliveryFeeMinor: number;
+  taxBps: number;
+}) {
+  return apiFetch<{ id: string; category: string; version: number }>('/api/v1/admin/policies/pricing', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function createAdminCancellationPolicy(payload: {
+  category: string;
+  cutoffMinutesBeforeStart: number;
+  refundPercentBeforeCutoff: number;
+  refundPercentAfterCutoff: number;
+}) {
+  return apiFetch<{ id: string; category: string; version: number }>('/api/v1/admin/policies/cancellation', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function createAdminCodPolicy(payload: {
+  category: string;
+  enabled: boolean;
+  maxExposureMinor: number | null;
+}) {
+  return apiFetch<{ id: string; category: string; version: number }>('/api/v1/admin/policies/cod', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function fetchFailedOutbox(signal?: AbortSignal): Promise<{ items: AdminFailedOutboxItem[] }> {
+  return apiFetch<{ items: AdminFailedOutboxItem[] }>('/api/v1/admin/outbox/failed', { signal });
+}
+
+export function retryFailedOutbox(eventId: string) {
+  return apiFetch<{ eventId: string; status: string }>(`/api/v1/admin/outbox/${eventId}/retry`, { method: 'POST' });
+}
+
+export type CatalogApiItem = {
+  id: string;
+  category: string;
+  code: string;
+  name: string;
+  description: string;
+};
+
+export function fetchCatalogItems(signal?: AbortSignal): Promise<{ items: CatalogApiItem[] }> {
+  return apiFetch<{ items: CatalogApiItem[] }>('/api/v1/catalog', { signal });
+}
+
+export function createCatalogItem(payload: { category: string; code: string; name: string; description?: string }) {
+  return apiFetch<CatalogApiItem>('/api/v1/admin/catalog', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
 export function fetchHealth(signal?: AbortSignal): Promise<HealthResponse> {
   return apiFetch<HealthResponse>('/api/v1/health', { signal });
 }
 
 export function fetchPlatformConfig(signal?: AbortSignal): Promise<PlatformConfig> {
   return apiFetch<PlatformConfig>('/api/v1/platform/config', { signal });
+}
+
+export type AdminProviderOrgItem = {
+  id: string;
+  legalName: string;
+  displayName: string;
+  status: string;
+  suspensionReason: string;
+  version: number;
+};
+
+export function fetchAdminProviders(
+  params?: { status?: string; cursor?: string },
+  signal?: AbortSignal,
+): Promise<CursorListResponse<AdminProviderOrgItem>> {
+  const qs = new URLSearchParams();
+  if (params?.status) qs.set('status', params.status);
+  if (params?.cursor) qs.set('cursor', params.cursor);
+  const query = qs.toString();
+  return apiFetch<CursorListResponse<AdminProviderOrgItem>>(
+    `/api/v1/admin/providers${query ? `?${query}` : ''}`,
+    { signal },
+  );
+}
+
+export function assignAdminCase(caseId: string, staffAccountId: string) {
+  return apiFetch<{ id: string; assignedStaffId: string; status: string }>(
+    `/api/v1/admin/cases/${caseId}/assign`,
+    { method: 'POST', body: JSON.stringify({ staffAccountId }) },
+  );
+}
+
+export function createAdminReportExport(reportType: 'bookings' | 'obligations' | 'audit') {
+  return apiFetch<{ id: string; reportType: string; status: string; rowCount: number }>(
+    '/api/v1/admin/reports/exports',
+    { method: 'POST', body: JSON.stringify({ reportType }) },
+  );
+}
+
+export function getAdminReportExportUrl(exportId: string): string {
+  return `${API_BASE}/api/v1/admin/reports/exports/${exportId}`;
+}
+
+export function reviewAdminTripFare(tripId: string, finalFareMinor: number, reason: string) {
+  return apiFetch<{ id: string; finalFareMinor: number; fareStatus: string }>(
+    `/api/v1/admin/trips/${tripId}/fare-review`,
+    { method: 'POST', body: JSON.stringify({ finalFareMinor, reason }) },
+  );
+}
+
+export function escalateAdminSos(incidentId: string, reason: string) {
+  return apiFetch<{ id: string; escalated: boolean }>(`/api/v1/admin/sos/${incidentId}/escalate`, {
+    method: 'POST',
+    body: JSON.stringify({ reason }),
+  });
+}
+
+export type AdminTripItem = {
+  id: string;
+  bookingId: string;
+  requestKind: string;
+  status: string;
+  organizationId: string | null;
+  vehicleId: string | null;
+  driverAccountId: string | null;
+  fareEstimateMinor: number;
+  finalFareMinor: number | null;
+  fareStatus: string;
+  createdAt: string;
+};
+
+export type AdminSosItem = {
+  id: string;
+  patientId: string;
+  status: string;
+  recipientCount: number;
+  createdAt: string;
+  closedAt: string | null;
+};
+
+export function fetchAdminUsers(signal?: AbortSignal): Promise<CursorListResponse<SessionAccount>> {
+  return apiFetch<CursorListResponse<SessionAccount>>('/api/v1/admin/users', { signal });
+}
+
+export function fetchAdminRiders(signal?: AbortSignal): Promise<CursorListResponse<SessionAccount>> {
+  return apiFetch<CursorListResponse<SessionAccount>>('/api/v1/admin/riders', { signal });
+}
+
+export function fetchAdminTrips(signal?: AbortSignal): Promise<{ items: AdminTripItem[] }> {
+  return apiFetch<{ items: AdminTripItem[] }>('/api/v1/admin/trips', { signal });
+}
+
+export function fetchAdminSos(signal?: AbortSignal): Promise<{ items: AdminSosItem[] }> {
+  return apiFetch<{ items: AdminSosItem[] }>('/api/v1/admin/sos', { signal });
+}
+
+export type AdminBookingDetail = AdminBookingItem & {
+  patientName?: string | null;
+  orgDisplayName?: string | null;
+  branchName?: string | null;
+  serviceEntity?: { type: string; id: string; status: string } | null;
+  activeJob?: { id: string; status: string; currentStageId: string; codAmountMinor: number; codCollectedMinor: number } | null;
+  latestPayment?: { id: string; method: string; status: string; provider: string } | null;
+  amounts?: { subtotalMinor: number; platformFeeMinor: number; deliveryFeeMinor: number; taxMinor: number; totalMinor: number; currency: string };
+};
+
+export function fetchAdminBookingDetail(bookingId: string, signal?: AbortSignal): Promise<AdminBookingDetail> {
+  return apiFetch<AdminBookingDetail>(`/api/v1/bookings/${bookingId}`, { signal });
+}
+
+export function reserveAdminRefund(payload: {
+  paymentAttemptId: string;
+  amountMinor: number;
+  reason: string;
+  idempotencyKey: string;
+}): Promise<{ id: string; status: string; amountMinor: number }> {
+  return apiFetch('/api/v1/admin/finance/refunds', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export type AdminProviderDetail = {
+  id: string;
+  legalName: string;
+  displayName: string;
+  status: string;
+  suspensionReason: string;
+  version: number;
+  createdAt: string;
+  owner: { id: string; displayName: string; phone: string | null; email: string | null; status: string } | null;
+  branches: Array<{ id: string; name: string; city: string; state: string; postalCode: string; addressLine: string; online: boolean; suspended: boolean }>;
+  enrollments: Array<{ id: string; branchId: string; category: string; verificationStatus: string; online: boolean; suspended: boolean; licenceExpiryDate: string | null }>;
+  vehicles: Array<{ id: string; registrationNumber: string; vehicleType: string; verificationStatus: string; active: boolean; suspended: boolean }>;
+  documents: Array<{
+    id: string;
+    subjectType: string;
+    subjectId: string;
+    documentType: string;
+    attachmentId: string | null;
+    downloadUrl: string | null;
+    expiryDate: string | null;
+    reviewStatus: string;
+    reviewNotes: string;
+    version: number;
+    submittedAt: string;
+  }>;
+};
+
+export function fetchAdminProviderDetail(orgId: string, signal?: AbortSignal): Promise<AdminProviderDetail> {
+  return apiFetch<AdminProviderDetail>(`/api/v1/admin/providers/${orgId}`, { signal });
+}
+
+export function reviewAdminProvider(
+  orgId: string,
+  decision: 'approved' | 'rejected' | 'changes_requested',
+  notes = '',
+): Promise<{ id: string; status: string; decision: string }> {
+  return apiFetch(`/api/v1/admin/providers/${orgId}/review`, {
+    method: 'POST',
+    body: JSON.stringify({ decision, notes }),
+  });
+}
+
+export function reviewAdminEnrollment(
+  enrollmentId: string,
+  decision: 'approved' | 'rejected' | 'changes_requested',
+  notes = '',
+): Promise<{ id: string; verificationStatus: string }> {
+  return apiFetch(`/api/v1/admin/verification/enrollments/${enrollmentId}/review`, {
+    method: 'POST',
+    body: JSON.stringify({ decision, notes }),
+  });
+}
+
+export function getAttachmentDownloadUrl(attachmentId: string): string {
+  return `${API_BASE}/api/v1/attachments/${attachmentId}/download`;
+}
+
+export type ServiceDocumentItem = {
+  key: string;
+  label: string;
+  required: boolean;
+  requiresExpiry: boolean;
+  requiresNumber: boolean;
+  description: string;
+};
+
+export type ServiceDocumentRule = {
+  category: string;
+  configured: boolean;
+  version: number;
+  documents: ServiceDocumentItem[];
+};
+
+export function fetchServiceDocumentRules(categories?: string[]): Promise<{ items: ServiceDocumentRule[] }> {
+  const qs = categories?.length ? `?categories=${encodeURIComponent(categories.join(','))}` : '';
+  return apiFetch<{ items: ServiceDocumentRule[] }>(`/api/v1/service-document-rules${qs}`);
+}
+
+export function saveServiceDocumentRule(
+  category: string,
+  documents: ServiceDocumentItem[],
+): Promise<ServiceDocumentRule> {
+  return apiFetch<ServiceDocumentRule>(`/api/v1/admin/service-document-rules/${encodeURIComponent(category)}`, {
+    method: 'PUT',
+    body: JSON.stringify({ documents }),
+  });
 }

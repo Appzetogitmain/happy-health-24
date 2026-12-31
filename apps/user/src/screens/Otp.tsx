@@ -4,8 +4,15 @@ import { PageBar } from '@shared/components/PageBar';
 import { useTranslation } from 'react-i18next';
 import { colors, themed } from '@shared/theme';
 import { Button, CodeInput, Header, Note, Page, Row, T } from '@shared/components/ui';
-import { isUserApiConfigured, requestPatientOtp, UserApiError, verifyPatientOtp } from '../lib/api';
-import { useSession } from '../store/session';
+import {
+  fetchConsents,
+  fetchPatients,
+  isUserApiConfigured,
+  requestPatientOtp,
+  UserApiError,
+  verifyPatientOtp,
+} from '../lib/api';
+import { useSession, type Consent, type Gender, type Profile, type Session } from '../store/session';
 import { formatPhone } from '../utils/validate';
 import { nextRoute, type ScreenProps } from '../navigation/routes';
 
@@ -41,10 +48,69 @@ export function OtpScreen({ navigation, route }: ScreenProps<'Otp'>) {
       setBusy(true);
       try {
         const res = await verifyPatientOtp(challengeId, submitted);
-        update({ verified: true, authToken: res.session.token, accountId: res.account.id });
+        const token = res.session.token;
+        const patch: Partial<Session> = {
+          verified: true,
+          authToken: token,
+          accountId: res.account.id,
+        };
+
+        // Hydrate existing profile & consents so returning users skip registration steps.
+        try {
+          const [patientsRes, consentsRes] = await Promise.all([
+            fetchPatients(token),
+            fetchConsents(token),
+          ]);
+          const latestByPurpose = new Map<string, { status: string; recordedAt: string; documentVersion: string }>();
+          for (const c of consentsRes.items) {
+            if (!latestByPurpose.has(c.purpose)) {
+              latestByPurpose.set(c.purpose, c);
+            }
+          }
+          const terms = latestByPurpose.get('terms');
+          const share = latestByPurpose.get('share_with_providers');
+          if (terms?.status === 'granted' && share?.status === 'granted') {
+            const hydratedConsent: Consent = {
+              terms: true,
+              shareWithProviders: true,
+              adult: true,
+              whatsapp: latestByPurpose.get('whatsapp')?.status === 'granted',
+              offers: latestByPurpose.get('offers')?.status === 'granted',
+              agreedAt: terms.recordedAt,
+              version: Number(terms.documentVersion.replace(/^v/i, '')) || 1,
+            };
+            patch.consent = hydratedConsent;
+          }
+
+          const selfPatient = patientsRes.items.find(p => p.kind === 'self');
+          if (selfPatient && selfPatient.dob) {
+            const gender: Gender =
+              selfPatient.gender === 'male' || selfPatient.gender === 'female' || selfPatient.gender === 'other'
+                ? selfPatient.gender
+                : 'other';
+            const hydratedProfile: Profile = {
+              name: selfPatient.fullName,
+              dob: selfPatient.dob,
+              gender,
+              bloodGroup: selfPatient.bloodGroup ?? undefined,
+              conditions: [],
+            };
+            patch.profile = hydratedProfile;
+          }
+
+          if (patch.consent && patch.profile) {
+            patch.permissionsSeen = true;
+            patch.unlock = session.unlock ?? { biometric: false, pin: false };
+          }
+        } catch {
+          // If hydration fails, fall back cleanly to checking local session state.
+        }
+
+        const nextSession: Session = { ...session, ...patch };
+        update(patch);
         navigation.reset({
           index: 0,
-          routes: [{ name: nextRoute({ ...session, verified: true, authToken: res.session.token, accountId: res.account.id }) }],
+          routes: [{ name: nextRoute(nextSession) }],
         });
       } catch (err) {
         setError(err instanceof UserApiError ? err.message : 'Unable to verify code. Try again.');

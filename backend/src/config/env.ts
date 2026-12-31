@@ -10,6 +10,7 @@ const envSchema = z.object({
     .default('mongodb://127.0.0.1:27017/happyhealth24'),
   TEST_MONGODB_URI: z.string().optional(),
   CORS_ORIGIN: z.string().default('http://localhost:5173'),
+  TRUST_PROXY: z.coerce.number().int().min(0).max(5).default(0),
   WEB_LIVE_TRACKING_ENABLED: z
     .enum(['true', 'false'])
     .default('false')
@@ -44,6 +45,11 @@ if (data.NODE_ENV === 'production' && data.ALLOW_TEST_AUTH_SINK) {
 
 if (data.NODE_ENV === 'production' && (!data.OTP_HASH_SECRET || data.OTP_HASH_SECRET.length < 32)) {
   console.error('Production requires OTP_HASH_SECRET (at least 32 characters)');
+  process.exit(1);
+}
+
+if (data.NODE_ENV === 'production' && !data.HEALTH_DATA_ENCRYPTION_KEY) {
+  console.error('Production requires HEALTH_DATA_ENCRYPTION_KEY (32 bytes hex or base64)');
   process.exit(1);
 }
 

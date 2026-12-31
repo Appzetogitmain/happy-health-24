@@ -23,7 +23,7 @@ import {
   Session,
   type AccountDocument,
 } from './identity.model.js';
-import { deliverOtp } from './otp.js';
+import { deliverOtp, isOtpDeliveryConfigured } from './otp.js';
 import {
   DEFAULT_ROLE_PERMISSIONS,
   type AdminStaffRole,
@@ -487,6 +487,128 @@ export async function changeOwnPassword(opts: {
     action: 'account.password_changed',
     targetType: 'account',
     targetId: opts.accountId,
+    requestId: opts.requestId,
+  });
+}
+
+export async function requestPasswordReset(opts: {
+  context: 'rider' | 'admin';
+  loginId: string;
+}) {
+  if (!isOtpDeliveryConfigured()) {
+    throw new HttpError(501, 'OTP delivery provider is not configured', undefined, 'NOT_CONFIGURED');
+  }
+  const normalized = opts.loginId.trim().toLowerCase();
+  const phone = normalizePhone(opts.loginId);
+  const account = await Account.findOne({
+    context: opts.context,
+    status: 'active',
+    $or: [
+      { email: normalizeEmail(opts.loginId) ?? '__none__' },
+      { username: normalized },
+      ...(phone ? [{ phone }] : []),
+    ],
+  }).lean();
+  if (!account) {
+    return { accepted: true };
+  }
+  const destination = account.email ?? account.phone ?? account.username ?? '';
+  if (!destination) return { accepted: true };
+
+  const current = now();
+  await OtpChallenge.updateMany(
+    { context: opts.context, destination, purpose: 'password_reset', status: 'pending' },
+    { $set: { status: 'invalidated' } },
+  );
+  const code = generateOtpCode();
+  const challengeScope = `${opts.context}:${destination}:password_reset`;
+  const expiresAt = new Date(current.getTime() + OTP_TTL_MS);
+  const challenge = await OtpChallenge.create({
+    context: opts.context,
+    destination,
+    purpose: 'password_reset',
+    codeHash: hashOtpCode(challengeScope, code),
+    status: 'pending',
+    attempts: 0,
+    maxAttempts: OTP_MAX_ATTEMPTS,
+    expiresAt,
+    createdAt: current,
+  });
+  try {
+    await deliverOtp({
+      destination,
+      code,
+      actorContext: opts.context,
+      purpose: 'password_reset',
+      expiresInSeconds: OTP_TTL_MS / 1000,
+    });
+  } catch (err) {
+    await OtpChallenge.updateOne({ _id: challenge._id }, { $set: { status: 'invalidated' } });
+    throw err;
+  }
+  return { accepted: true };
+}
+
+export async function resetPasswordWithOtp(opts: {
+  context: 'rider' | 'admin';
+  loginId: string;
+  code: string;
+  newPassword: string;
+  requestId: string;
+}) {
+  const normalized = opts.loginId.trim().toLowerCase();
+  const phone = normalizePhone(opts.loginId);
+  const account = await Account.findOne({
+    context: opts.context,
+    status: 'active',
+    $or: [
+      { email: normalizeEmail(opts.loginId) ?? '__none__' },
+      { username: normalized },
+      ...(phone ? [{ phone }] : []),
+    ],
+  }).select('+passwordHash');
+  const destination = account ? (account.email ?? account.phone ?? account.username ?? '') : '';
+  if (!account || !destination) {
+    await consumeDummyPasswordCheck(opts.newPassword);
+    throw new HttpError(401, 'Verification code is invalid or expired', undefined, 'UNAUTHORIZED');
+  }
+  const current = now();
+  const challenge = await OtpChallenge.findOneAndUpdate(
+    {
+      context: opts.context,
+      destination,
+      purpose: 'password_reset',
+      status: 'pending',
+      expiresAt: { $gt: current },
+      $expr: { $lt: ['$attempts', '$maxAttempts'] },
+    },
+    { $inc: { attempts: 1 } },
+    { new: true },
+  );
+  if (!challenge) {
+    throw new HttpError(401, 'Verification code is invalid or expired', undefined, 'UNAUTHORIZED');
+  }
+  const challengeScope = `${challenge.context}:${challenge.destination}:${challenge.purpose}`;
+  if (!verifyOtpCode(challengeScope, opts.code, challenge.codeHash)) {
+    if (challenge.attempts >= challenge.maxAttempts) {
+      await OtpChallenge.updateOne({ _id: challenge._id }, { $set: { status: 'invalidated' } });
+    }
+    throw new HttpError(401, 'Verification code is invalid or expired', undefined, 'UNAUTHORIZED');
+  }
+  await OtpChallenge.updateOne(
+    { _id: challenge._id },
+    { $set: { status: 'consumed', consumedAt: current } },
+  );
+  account.passwordHash = await hashPassword(opts.newPassword);
+  account.version += 1;
+  await account.save();
+  await revokeAllSessionsForAccount(account._id.toString(), 'password_reset');
+  await recordAudit({
+    actorId: account._id.toString(),
+    actorContext: opts.context,
+    action: 'account.password_reset',
+    targetType: 'account',
+    targetId: account._id.toString(),
     requestId: opts.requestId,
   });
 }

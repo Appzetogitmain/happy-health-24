@@ -2,11 +2,15 @@ import { useState, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { DataTable, PageHeader, StatusBadge, formatInr, type Column } from '../components/ui';
 import { useAdmin } from '../store/adminStore';
+import { LiveEmptyDirectoryView } from './LiveAdminViews';
 import { recordDemoCampaignUse } from '../store/demoRules';
 import type { Campaign, CommercialPlan, MembershipOffer, SubscriptionBill } from '../types';
 
 export function CommercialPage() {
-  const { state, updateState, logAction } = useAdmin();
+  const { authMode, state, updateState, logAction } = useAdmin();
+  if (authMode === 'server') {
+    return <LiveEmptyDirectoryView title="Commercial plans & billing" />;
+  }
   const [params] = useSearchParams();
   const requestedTab = params.get('tab');
   const [tab, setTab] = useState<'plans' | 'billing' | 'campaigns' | 'membership' | 'rider_pool'>(requestedTab === 'billing' || requestedTab === 'campaigns' || requestedTab === 'membership' ? requestedTab : 'plans');

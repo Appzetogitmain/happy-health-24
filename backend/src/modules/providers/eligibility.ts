@@ -1,3 +1,4 @@
+import type mongoose from 'mongoose';
 import { now } from '../../shared/clock.js';
 import {
   Branch,
@@ -81,16 +82,21 @@ export function evaluateVehicleEligibility(opts: {
 
 export async function checkEnrollmentEligibility(
   enrollmentId: string,
-  opts?: { requireOnline?: boolean },
+  opts?: { requireOnline?: boolean; session?: mongoose.ClientSession },
 ): Promise<EligibilityResult> {
-  const enrollment = await ServiceEnrollment.findById(enrollmentId).lean();
+  const enrollmentQuery = ServiceEnrollment.findById(enrollmentId);
+  if (opts?.session) enrollmentQuery.session(opts.session);
+  const enrollment = await enrollmentQuery.lean();
   if (!enrollment) {
     return { eligible: false, reasons: ['enrollment_not_found'] };
   }
-  const [org, branch] = await Promise.all([
-    ProviderOrg.findById(enrollment.organizationId).lean(),
-    Branch.findById(enrollment.branchId).lean(),
-  ]);
+  const orgQuery = ProviderOrg.findById(enrollment.organizationId);
+  const branchQuery = Branch.findById(enrollment.branchId);
+  if (opts?.session) {
+    orgQuery.session(opts.session);
+    branchQuery.session(opts.session);
+  }
+  const [org, branch] = await Promise.all([orgQuery.lean(), branchQuery.lean()]);
   if (!org || !branch) {
     return { eligible: false, reasons: ['org_or_branch_not_found'] };
   }
@@ -107,8 +113,13 @@ export async function checkEnrollmentEligibility(
   });
 }
 
-export async function checkVehicleEligibility(vehicleId: string): Promise<EligibilityResult> {
-  const vehicle = await Vehicle.findById(vehicleId).lean();
+export async function checkVehicleEligibility(
+  vehicleId: string,
+  opts?: { session?: mongoose.ClientSession },
+): Promise<EligibilityResult> {
+  const query = Vehicle.findById(vehicleId);
+  if (opts?.session) query.session(opts.session);
+  const vehicle = await query.lean();
   if (!vehicle) {
     return { eligible: false, reasons: ['vehicle_not_found'] };
   }

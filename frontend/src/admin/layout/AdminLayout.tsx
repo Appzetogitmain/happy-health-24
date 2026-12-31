@@ -30,6 +30,7 @@ import {
 import { useState } from 'react';
 import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { useTheme } from '../../lib/theme';
+import { SERVICE_ADMIN_LIST } from '../pages/ServiceAdminPage';
 import { canAccessSection, useAdmin, type AdminSection } from '../store/adminStore';
 import { ROLE_LABELS } from '../types';
 
@@ -71,6 +72,24 @@ const NAV_GROUPS: NavGroup[] = [
       { to: '/admin/escalations', label: 'SOS & misconduct', section: 'escalations', icon: AlertTriangle },
       { to: '/admin/catalog', label: 'Categories & catalog', section: 'catalog', icon: FolderKanban },
     ],
+  },
+  {
+    label: 'Services (Release 1)',
+    items: SERVICE_ADMIN_LIST.filter(s => s.release === 1).map(s => ({
+      to: `/admin/services/${s.slug}`,
+      label: s.shortTitle,
+      section: 'catalog' as AdminSection,
+      icon: FolderKanban,
+    })),
+  },
+  {
+    label: 'Services (Release 2)',
+    items: SERVICE_ADMIN_LIST.filter(s => s.release === 2).map(s => ({
+      to: `/admin/services/${s.slug}`,
+      label: s.shortTitle,
+      section: 'catalog' as AdminSection,
+      icon: BookOpen,
+    })),
   },
   {
     label: 'Finance & Disputes',

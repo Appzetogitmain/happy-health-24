@@ -42,16 +42,16 @@ test('all newly patched IDOR/lifecycle endpoints fail closed with 401 when unaut
   }
 });
 
-test('bootstrapAdmin refuses to run without explicit email and strong password', async () => {
+test('seedAdmin refuses to run without explicit email and password', async () => {
   const { spawnSync } = await import('node:child_process');
   const env = { ...process.env, DOTENV_CONFIG_PATH: './__no_such_env_file__' };
-  delete env.BOOTSTRAP_ADMIN_EMAIL;
-  delete env.BOOTSTRAP_ADMIN_PASSWORD;
-  const result = spawnSync(process.execPath, ['dist/db/bootstrapAdmin.js'], {
+  delete env.SEED_ADMIN_EMAIL;
+  delete env.SEED_ADMIN_PASSWORD;
+  const result = spawnSync(process.execPath, ['dist/db/seedAdmin.js'], {
     cwd: process.cwd(),
     env,
     encoding: 'utf8',
   });
   assert.notEqual(result.status, 0);
-  assert.match(result.stderr, /BOOTSTRAP_ADMIN_EMAIL/);
+  assert.match(result.stderr, /SEED_ADMIN_EMAIL/);
 });

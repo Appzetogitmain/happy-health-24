@@ -34,8 +34,19 @@ test('production requires explicit database and CORS configuration', () => {
     MONGODB_URI: 'mongodb://127.0.0.1:27017/happyhealth24',
     CORS_ORIGIN: 'https://example.com',
     OTP_HASH_SECRET: 'a'.repeat(32),
+    HEALTH_DATA_ENCRYPTION_KEY: '0'.repeat(64),
   });
   assert.equal(configured.status, 0, configured.stderr);
+
+  const missingEncryptionKey = loadEnv({
+    ...baseEnv,
+    NODE_ENV: 'production',
+    MONGODB_URI: 'mongodb://127.0.0.1:27017/happyhealth24',
+    CORS_ORIGIN: 'https://example.com',
+    OTP_HASH_SECRET: 'a'.repeat(32),
+  });
+  assert.notEqual(missingEncryptionKey.status, 0);
+  assert.match(missingEncryptionKey.stderr, /HEALTH_DATA_ENCRYPTION_KEY/);
 
   const missingOtpSecret = loadEnv({
     ...baseEnv,

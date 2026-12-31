@@ -29,13 +29,14 @@ export function verifyHandshakeCode(
 }
 
 const JOB_TRANSITIONS: Record<string, readonly string[]> = {
-  offered: ['accepted', 'declined', 'expired', 'reassigned'],
-  accepted: ['in_progress', 'reassigned'],
+  offered: ['accepted', 'declined', 'expired', 'reassigned', 'cancelled'],
+  accepted: ['in_progress', 'reassigned', 'cancelled'],
   in_progress: ['completed', 'reassigned'],
   completed: [],
   declined: ['reassigned'],
   expired: ['reassigned'],
   reassigned: [],
+  cancelled: [],
 };
 
 export function canTransitionJob(from: string, to: string): boolean {

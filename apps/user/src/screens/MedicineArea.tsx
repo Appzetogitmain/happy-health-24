@@ -23,6 +23,7 @@ import {
   Button,
   CheckRow,
   Divider,
+  Field,
   IconButton,
   Note,
   Photo,
@@ -59,6 +60,22 @@ import { notify } from '@shared/components/Toast';
 import { useTx } from '@shared/i18n';
 import { DemoNext, demoOnly, MapScreen, medicinePicture, Missing, Screen } from '../components/Screen';
 import { medicineOf, prescribed, shopOf, shops, warehouse, type Medicine, type Shop } from '../data/catalog';
+import {
+  acceptPharmacyQuote,
+  createBooking,
+  createBookingQuote,
+  createPaymentIntent,
+  createPharmacyQuoteRequest,
+  fetchOfferings,
+  fetchPatients,
+  fetchPharmacyQuotes,
+  fetchRefillReminders,
+  isUserApiConfigured,
+  toggleRefillReminder,
+  type LiveOffering,
+} from '../lib/api';
+import { LiveBookingSheet } from '../components/LiveBookingSheet';
+import { useSession } from '../store/session';
 import { useNav, type ScreenProps } from '../navigation/routes';
 import { cartLines, cartMrp, cartTotal, changeBooking, setQuantity, totalText, useDemo, type BillLine, type Demo } from '../store/demo';
 import { clock, inr, isoDay } from '../utils/format';
@@ -111,6 +128,192 @@ export function MedicinesScreen() {
   const nav = useNav();
   const tx = useTx();
   const { demo } = useDemo();
+  const { session } = useSession();
+  const isServer = isUserApiConfigured();
+  const [liveItems, setLiveItems] = useState<LiveOffering[]>([]);
+  const [liveCart, setLiveCart] = useState<Record<string, { offering: LiveOffering; qty: number }>>({});
+  const [liveQuotes, setLiveQuotes] = useState<Array<{ id: string; requestGroupId: string; totalMinor: number; status: string; validUntil: string }>>([]);
+  const [quoteNote, setQuoteNote] = useState('');
+  const [cartBusy, setCartBusy] = useState(false);
+  const [selectedOffering, setSelectedOffering] = useState<LiveOffering | null>(null);
+  const [loading, setLoading] = useState(isServer);
+  useEffect(() => {
+    if (!isServer) return;
+    fetchOfferings('pharmacy')
+      .then(r => setLiveItems(r.items))
+      .catch(() => setLiveItems([]))
+      .finally(() => setLoading(false));
+  }, [isServer]);
+
+  const loadQuotes = () => {
+    if (!isServer || !session.authToken) return;
+    fetchPatients(session.authToken)
+      .then(p => {
+        const self = p.items.find(x => x.kind === 'self') ?? p.items[0];
+        if (!self) return null;
+        return fetchPharmacyQuotes(session.authToken!, self.id);
+      })
+      .then(q => q && setLiveQuotes(q.items))
+      .catch(() => {});
+  };
+
+  useEffect(() => {
+    loadQuotes();
+  }, [isServer, session.authToken]);
+
+  if (isServer) {
+    const cartEntries = Object.values(liveCart);
+    const cartEnrollmentId = cartEntries[0]?.offering.enrollmentId;
+    const cartOrgIds = [...new Set(liveItems.map(i => i.organizationId))];
+
+    const addToLiveCart = (m: LiveOffering) => {
+      if (cartEnrollmentId && cartEnrollmentId !== m.enrollmentId) {
+        notify(tx('Multi-item cart supports one pharmacy branch at a time. Clear cart first.'));
+        return;
+      }
+      setLiveCart(prev => {
+        const cur = prev[m.id]?.qty ?? 0;
+        return { ...prev, [m.id]: { offering: m, qty: cur + 1 } };
+      });
+    };
+
+    const checkoutLiveCart = async () => {
+      if (!session.authToken || cartEntries.length === 0 || !cartEnrollmentId) return;
+      setCartBusy(true);
+      try {
+        const p = await fetchPatients(session.authToken);
+        const self = p.items.find(x => x.kind === 'self') ?? p.items[0];
+        if (!self) throw new Error(tx('Complete patient profile first.'));
+        const q = await createBookingQuote(session.authToken, {
+          patientId: self.id,
+          enrollmentId: cartEnrollmentId,
+          items: cartEntries.map(e => ({ offeringId: e.offering.id, qty: e.qty })),
+        });
+        const idem = `phm-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+        const bk = await createBooking(session.authToken, q.id, idem);
+        await createPaymentIntent(session.authToken, bk.id, 'cod', `pay-${idem}`).catch(() => {});
+        setLiveCart({});
+        notify(tx('Pharmacy order placed: {{ref}}', { ref: bk.displayRef }));
+        nav.navigate('Main', { screen: 'bookings' });
+      } catch (err) {
+        notify(err instanceof Error ? err.message : tx('Checkout failed'));
+      } finally {
+        setCartBusy(false);
+      }
+    };
+
+    const requestLiveQuotes = async () => {
+      if (!session.authToken || cartOrgIds.length === 0) return;
+      setCartBusy(true);
+      try {
+        const p = await fetchPatients(session.authToken);
+        const self = p.items.find(x => x.kind === 'self') ?? p.items[0];
+        if (!self) throw new Error(tx('Complete patient profile first.'));
+        const res = await createPharmacyQuoteRequest(session.authToken, {
+          patientId: self.id,
+          organizationIds: cartOrgIds.slice(0, 10),
+          note: quoteNote.trim(),
+        });
+        setQuoteNote('');
+        notify(tx('Quote request {{id}} sent to {{n}} staff', { id: res.requestGroupId, n: res.notifiedCount }));
+        loadQuotes();
+      } catch (err) {
+        notify(err instanceof Error ? err.message : tx('Could not request quotes'));
+      } finally {
+        setCartBusy(false);
+      }
+    };
+
+    const acceptLiveQuote = async (quoteId: string) => {
+      if (!session.authToken) return;
+      setCartBusy(true);
+      try {
+        const res = await acceptPharmacyQuote(session.authToken, quoteId);
+        notify(tx('Quote accepted — order {{ref}}', { ref: res.displayRef }));
+        nav.navigate('Main', { screen: 'bookings' });
+      } catch (err) {
+        notify(err instanceof Error ? err.message : tx('Could not accept quote'));
+      } finally {
+        setCartBusy(false);
+      }
+    };
+
+    return (
+      <Screen title={tx('Medicines')}>
+        <Section>
+          {loading ? (
+            <T color={colors.sub}>{tx('Loading pharmacies and medicines...')}</T>
+          ) : liveItems.length === 0 ? (
+            <Empty
+              image="medicines"
+              title={tx('No pharmacy offerings yet')}
+              text={tx('Once approved pharmacies publish medicines on the server, they will appear here.')}
+            />
+          ) : (
+            liveItems.map((m, i) => (
+              <Item
+                key={m.id}
+                first={i === 0}
+                left={<ServiceImage name="medicines" box={44} />}
+                title={m.title}
+                text={`${m.orgDisplayName ?? tx('Approved pharmacy')} · ₹${Math.round(m.priceMinor / 100)}${m.inStock === false ? ` · ${tx('Out of stock')}` : ''}`}
+                right={
+                  m.inStock === false ? (
+                    <T size={12} color={colors.sub}>{tx('N/A')}</T>
+                  ) : (
+                    <Row gap={6}>
+                      <Button kind="outline" title="+ Cart" onPress={() => addToLiveCart(m)} />
+                    </Row>
+                  )
+                }
+                onPress={m.inStock === false ? undefined : () => setSelectedOffering(m)}
+              />
+            ))
+          )}
+        </Section>
+
+        {cartEntries.length > 0 ? (
+          <Section>
+            <SectionTitle title={tx('Cart ({{n}} items)', { n: cartEntries.reduce((s, e) => s + e.qty, 0) })} />
+            {cartEntries.map(e => (
+              <Row key={e.offering.id} gap={8}>
+                <T style={{ flex: 1 }}>{`${e.offering.title} × ${e.qty}`}</T>
+                <T weight={700}>{`₹${Math.round((e.offering.priceMinor * e.qty) / 100)}`}</T>
+              </Row>
+            ))}
+            <Row gap={8}>
+              <Button style={{ flex: 1 }} kind="outline" title={tx('Clear')} disabled={cartBusy} onPress={() => setLiveCart({})} />
+              <Button style={{ flex: 1 }} title={tx('Checkout COD')} disabled={cartBusy} onPress={() => void checkoutLiveCart()} />
+            </Row>
+          </Section>
+        ) : null}
+
+        {cartOrgIds.length > 0 ? (
+          <Section>
+            <SectionTitle title={tx('Request multi-pharmacy quotes')} />
+            <Field label={tx('Medicines / prescription note')} value={quoteNote} onChangeText={setQuoteNote} placeholder={tx('e.g. Telma 40 x 1 strip, Glycomet 500 x 1')} />
+            <Button kind="outline" title={tx('Request quotes')} disabled={cartBusy || quoteNote.trim().length < 2} onPress={() => void requestLiveQuotes()} />
+            {liveQuotes.filter(q => q.status === 'open').map(q => (
+              <Row key={q.id} gap={8}>
+                <T style={{ flex: 1 }}>{`${q.requestGroupId} · ₹${Math.round(q.totalMinor / 100)}`}</T>
+                <Button title={tx('Accept')} disabled={cartBusy} onPress={() => void acceptLiveQuote(q.id)} />
+              </Row>
+            ))}
+          </Section>
+        ) : null}
+
+        <LiveBookingSheet
+          offering={selectedOffering}
+          onClose={() => setSelectedOffering(null)}
+          onBooked={() => {
+            setSelectedOffering(null);
+            nav.navigate('Main', { screen: 'bookings' });
+          }}
+        />
+      </Screen>
+    );
+  }
+
   const usual = ['telma', 'glycomet', 'atorva'].map(medicineOf);
   const count = sum(demo.cart);
   const address = demo.addresses.find(a => a.id === demo.addressId);
@@ -966,6 +1169,79 @@ export function RefillsScreen() {
   const nav = useNav();
   const tx = useTx();
   const { demo, set } = useDemo();
+  const { session } = useSession();
+  const isServer = isUserApiConfigured();
+  const [liveRows, setLiveRows] = useState<Array<{ id: string; medicineName: string; dosageNote: string; daysLeft: number; enabled: boolean }>>([]);
+  const [loading, setLoading] = useState(isServer);
+  useEffect(() => {
+    if (!isServer || !session.authToken) {
+      setLoading(false);
+      return;
+    }
+    fetchRefillReminders(session.authToken)
+      .then(res => setLiveRows(res.items))
+      .catch(() => {})
+      .finally(() => setLoading(false));
+  }, [isServer, session.authToken]);
+
+  if (isServer) {
+    return (
+      <Screen title={tx('Refill reminders')}>
+        {!loading && liveRows.length === 0 ? (
+          <Section>
+            <Empty
+              image="medicines"
+              title={tx('No refill reminders yet')}
+              text={tx('Once you have recurring pharmacy orders, refill reminders will appear here.')}
+            />
+          </Section>
+        ) : (
+          liveRows.map(r => {
+            const color = r.daysLeft <= 5 ? colors.bad : r.daysLeft <= 14 ? colors.amber : colors.good;
+            return (
+              <Section key={r.id}>
+                <Row>
+                  <ServiceImage name="medicines" box={48} />
+                  <View style={styles.lines}>
+                    <Row gap={6}>
+                      <T size={13.5} weight={700} style={styles.fill}>
+                        {r.medicineName}
+                      </T>
+                      <T size={12} weight={700} color={color}>
+                        {tx('{{n}} days left', { n: r.daysLeft })}
+                      </T>
+                    </Row>
+                    {r.dosageNote ? (
+                      <T size={12} color={colors.sub}>
+                        {r.dosageNote}
+                      </T>
+                    ) : null}
+                  </View>
+                </Row>
+                <Row>
+                  <Toggle
+                    on={r.enabled}
+                    label={tx('Reminder for {{name}}', { name: r.medicineName })}
+                    onChange={on => {
+                      if (!session.authToken) return;
+                      setLiveRows(prev => prev.map(x => (x.id === r.id ? { ...x, enabled: on } : x)));
+                      toggleRefillReminder(session.authToken, r.id, on).catch(() => {
+                        setLiveRows(prev => prev.map(x => (x.id === r.id ? { ...x, enabled: !on } : x)));
+                        notify(tx('Could not update reminder'));
+                      });
+                    }}
+                  />
+                  <T size={12} color={colors.sub} style={styles.fill}>
+                    {r.enabled ? tx('Remind 3 days and 1 day before') : tx('Reminder is off')}
+                  </T>
+                </Row>
+              </Section>
+            );
+          })
+        )}
+      </Screen>
+    );
+  }
   return (
     <Screen title={tx('Refill reminders')}>
       {refillList.map(r => {

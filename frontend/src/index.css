@@ -141,6 +141,37 @@ h3,
   font-family: var(--font-display);
 }
 
+.bg-hh-hero-wash {
+  background-image:
+    radial-gradient(
+      ellipse 56% 78% at 74% 50%,
+      color-mix(in srgb, var(--hh-tint) 95%, transparent) 0%,
+      color-mix(in srgb, var(--hh-pastel-blue) 65%, transparent) 46%,
+      transparent 76%
+    ),
+    radial-gradient(
+      circle 360px at 8% 88%,
+      color-mix(in srgb, var(--hh-pastel-peach) 55%, transparent) 0%,
+      transparent 74%
+    );
+}
+
+.bg-hh-band-cool {
+  background-color: #f0f6f8;
+}
+
+.bg-hh-band-mint {
+  background-color: #f1f8f6;
+}
+
+.dark .bg-hh-band-cool {
+  background-color: #0e1a21;
+}
+
+.dark .bg-hh-band-mint {
+  background-color: #0e1c1b;
+}
+
 /* Custom thin scrollbars matching Happy Health 24 surface tokens */
 * {
   scrollbar-width: thin;

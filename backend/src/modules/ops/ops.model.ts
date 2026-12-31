@@ -103,3 +103,22 @@ export type CampRegistrationDocument = InferSchemaType<typeof campRegistrationSc
 export const CampRegistration: Model<CampRegistrationDocument> =
   (mongoose.models.CampRegistration as Model<CampRegistrationDocument> | undefined) ??
   mongoose.model<CampRegistrationDocument>('CampRegistration', campRegistrationSchema);
+
+const reportExportSchema = new Schema(
+  {
+    reportType: { type: String, enum: ['bookings', 'obligations', 'audit'], required: true },
+    requestedBy: { type: Schema.Types.ObjectId, ref: 'Account', required: true },
+    status: { type: String, enum: ['ready'], default: 'ready', required: true },
+    rowCount: { type: Number, required: true, min: 0 },
+    csvContent: { type: String, required: true },
+    createdAt: { type: Date, required: true },
+  },
+  { collection: 'report_exports', versionKey: false },
+);
+
+export type ReportExportDocument = InferSchemaType<typeof reportExportSchema> & {
+  _id: mongoose.Types.ObjectId;
+};
+export const ReportExport: Model<ReportExportDocument> =
+  (mongoose.models.ReportExport as Model<ReportExportDocument> | undefined) ??
+  mongoose.model<ReportExportDocument>('ReportExport', reportExportSchema);

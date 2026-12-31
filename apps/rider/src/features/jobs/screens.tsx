@@ -11,6 +11,8 @@ import { Screen } from '@core/kit';
 import { inr } from '@core/rules';
 import { jobTypes } from '../../job-types/registry';
 import type { Job } from '../../job-types/types';
+import { isMobileApiConfigured } from '@core/api';
+import { LiveRiderJobDetail, LiveRiderJobs, LiveRiderRequests } from './LiveRiderJobs';
 import { useStore } from '../../lib/store';
 import { StepPanel } from '../../steps';
 import { BookingCard } from '../../components/rider/BookingCard';
@@ -20,6 +22,11 @@ import { advance, refusal, stepOf } from './rules';
 const bookingTabs: Job['status'][] = ['active', 'done', 'rejected'];
 
 export function Requests() {
+  const { state } = useStore();
+  return isMobileApiConfigured() && state.session?.token ? <LiveRiderRequests /> : <DemoRequests />;
+}
+
+function DemoRequests() {
   const { state, set } = useStore();
   const tx = useTx();
   const [filter, setFilter] = useState(0);
@@ -68,6 +75,11 @@ export function Requests() {
 }
 
 export function Jobs() {
+  const { state } = useStore();
+  return isMobileApiConfigured() && state.session?.token ? <LiveRiderJobs /> : <DemoJobs />;
+}
+
+function DemoJobs() {
   const { state } = useStore();
   const tx = useTx();
   const [tab, setTab] = useState(0);
@@ -175,6 +187,11 @@ export function Incoming() {
 }
 
 export function JobDetail() {
+  const { state } = useStore();
+  return isMobileApiConfigured() && state.session?.token ? <LiveRiderJobDetail /> : <DemoJobDetail />;
+}
+
+function DemoJobDetail() {
   const { set, job } = useJob();
   const tx = useTx();
   if (!job) return <Missing />;

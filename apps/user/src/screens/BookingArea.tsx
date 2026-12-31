@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Image, Share, View } from 'react-native';
 import { PageBar } from '@shared/components/PageBar';
 import { useIsFocused } from '@react-navigation/native';
@@ -28,6 +28,8 @@ import { useTx } from '@shared/i18n';
 import { bookingPicture, DayPicker, demoOnly, Missing, Screen, StatusTag, TabHeader } from '../components/Screen';
 import { freeTimes, labTimes, medicineOf } from '../data/catalog';
 import { useNav, type RootStack, type ScreenProps } from '../navigation/routes';
+import { cancelBooking as cancelBookingApi, fetchBookings, isUserApiConfigured, type LiveBookingSummary } from '../lib/api';
+import { LiveBookingDetailModal } from '../components/LiveBookingDetailModal';
 import { billTotal, cancelBooking, changeBooking, refundFor, totalText, useDemo, whenText, type Booking } from '../store/demo';
 import { useSession } from '../store/session';
 import { clock, dayLabel, inr, isoDay, longDate } from '../utils/format';
@@ -78,11 +80,72 @@ export function BookingsTab() {
   const tx = useTx();
   const focused = useIsFocused();
   const { demo } = useDemo();
+  const { session } = useSession();
+  const isServer = isUserApiConfigured();
+  const [liveBookings, setLiveBookings] = useState<LiveBookingSummary[]>([]);
+  const [selectedLiveId, setSelectedLiveId] = useState<string | null>(null);
+  const [loadingLive, setLoadingLive] = useState(isServer);
   const [tab, setTab] = useState(0);
   const [searching, setSearching] = useState(false);
   const [text, setText] = useState('');
   const q = text.trim().toLowerCase();
   const states = ['confirmed', 'completed', 'cancelled'] as const;
+
+  const refreshLive = () => {
+    if (!isServer || !session.authToken) return;
+    setLoadingLive(true);
+    fetchBookings(session.authToken)
+      .then(res => setLiveBookings(res.items))
+      .catch(() => setLiveBookings([]))
+      .finally(() => setLoadingLive(false));
+  };
+
+  useEffect(() => {
+    if (!isServer || !focused || !session.authToken) {
+      setLoadingLive(false);
+      return;
+    }
+    refreshLive();
+  }, [isServer, focused, session.authToken]);
+
+  if (isServer) {
+    const shown = liveBookings.filter(b => {
+      const matchTab = tab === 0 ? b.status === 'confirmed' || b.status === 'in_progress' : b.status === states[tab];
+      return matchTab && (!q || `${b.displayRef} ${b.category} ${b.orgDisplayName ?? ''}`.toLowerCase().includes(q));
+    });
+    return (
+      <Page header={<TabHeader title={tx('My bookings')} />}>
+        <Section>
+          <Segments items={[tx('Upcoming'), tx('Completed'), tx('Cancelled')]} value={tab} onChange={setTab} />
+        </Section>
+        <Section>
+          {loadingLive ? (
+            <T color={colors.sub}>{tx('Loading bookings...')}</T>
+          ) : shown.length === 0 ? (
+            <Empty image="clipboard" title={tx('No bookings yet')} text={tx('Your confirmed bookings from the server will appear here.')} />
+          ) : (
+            shown.map((b, i) => (
+              <Item
+                key={b.id}
+                first={i === 0}
+                left={<ServiceImage name="clipboard" box={44} />}
+                title={`${b.displayRef} · ${b.category}`}
+                text={`${b.orgDisplayName ?? ''}${b.serviceEntity ? ` · ${b.serviceEntity.status}` : ''} · ${b.paymentStatus}`}
+                right={<T weight={700}>₹{Math.round(b.amounts.totalMinor / 100)}</T>}
+                onPress={() => setSelectedLiveId(b.id)}
+              />
+            ))
+          )}
+        </Section>
+        <LiveBookingDetailModal
+          bookingId={selectedLiveId}
+          onClose={() => setSelectedLiveId(null)}
+          onChanged={refreshLive}
+        />
+      </Page>
+    );
+  }
+
   const upcoming = demo.bookings.filter(b => b.status === 'confirmed').length;
   const list = demo.bookings
     .filter(b => b.status === states[tab] && (!q || `${b.title} ${b.text} ${b.id} ${b.patient}`.toLowerCase().includes(q)))
@@ -441,6 +504,7 @@ export function CancelBookingScreen({ route }: ScreenProps<'CancelBooking'>) {
   const nav = useNav();
   const tx = useTx();
   const { demo, set } = useDemo();
+  const { session } = useSession();
   const [reason, setReason] = useState<string | null>(null);
   const b = demo.bookings.find(x => x.id === route.params.id);
   if (!b) {
@@ -461,6 +525,16 @@ export function CancelBookingScreen({ route }: ScreenProps<'CancelBooking'>) {
             style={styles.fill}
             title={live ? tx('Cancel booking') : tx('Already closed')}
             onPress={() => {
+              if (isUserApiConfigured() && session.authToken && reason) {
+                cancelBookingApi(session.authToken, b.id, reason)
+                  .then(() => {
+                    set(d => cancelBooking(d, b.id));
+                    notify(tx('Booking cancelled'));
+                    nav.popTo('Main', { screen: 'bookings' });
+                  })
+                  .catch(err => notify(err instanceof Error ? err.message : tx('Could not cancel booking')));
+                return;
+              }
               set(d => cancelBooking(d, b.id));
               notify(back ? tx('Cancelled. Refund of {{amount}} started', { amount: inr(back) }) : tx('Booking cancelled'));
               nav.popTo('Main', { screen: 'bookings' });

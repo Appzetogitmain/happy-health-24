@@ -7,6 +7,7 @@ import { User } from '@shared/icons';
 import { colors, themed } from '@shared/theme';
 import { useTx } from '@shared/i18n';
 import { BottomBar, Button, Chip, Field, Header, Page, Row, Section, SectionTitle, T } from '@shared/components/ui';
+import { createPatient, isUserApiConfigured } from '../lib/api';
 import { useSession, type Gender, type Profile } from '../store/session';
 import { isEmail, isName, maskDate, parseBirthDate } from '../utils/validate';
 import { nextRoute, type ScreenProps } from '../navigation/routes';
@@ -50,7 +51,7 @@ export function ProfileSetupScreen({ navigation, route }: ScreenProps<'ProfileSe
     }
   };
 
-  const save = () => {
+  const save = async () => {
     setTried(true);
     if (!ok || !birth || !gender) {
       return;
@@ -65,6 +66,16 @@ export function ProfileSetupScreen({ navigation, route }: ScreenProps<'ProfileSe
       conditions: picked,
       allergies: allergies.trim() || undefined,
     };
+    if (isUserApiConfigured() && session.authToken && !editing) {
+      await createPatient(session.authToken, {
+        kind: 'self',
+        fullName: profile.name,
+        dob: profile.dob,
+        gender: profile.gender,
+      }).catch(() => {
+        // Keep local onboarding usable if duplicate self profile already exists
+      });
+    }
     update({ profile });
     if (editing) {
       navigation.goBack();

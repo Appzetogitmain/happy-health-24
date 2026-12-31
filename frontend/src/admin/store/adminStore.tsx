@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { ApiError, fetchMe, isApiConfigured, loginAdmin, logoutSession } from '../../lib/api';
+import { getCachedAdminFcmToken, registerAdminFcmToken, subscribeAdminForegroundPush, unregisterAdminFcmToken } from '../../lib/firebase';
 import { INITIAL_ADMIN_STATE, type AdminState } from './seedData';
 import { normalizeCompliance } from './demoRules';
 import type { StaffRole } from '../types';
@@ -117,6 +118,7 @@ export function AdminProvider({ children }: { children: ReactNode }) {
     const ctrl = new AbortController();
     fetchMe(ctrl.signal)
       .then(({ account }) => {
+        if (ctrl.signal.aborted) return;
         if (account.context === 'admin' && account.staffRole) {
           setAuth({
             authenticated: true,
@@ -124,12 +126,18 @@ export function AdminProvider({ children }: { children: ReactNode }) {
             actorEmail: account.email ?? '',
             role: account.staffRole as StaffRole,
           });
+          void registerAdminFcmToken();
         }
       })
       .catch(() => {
+        // Ignore StrictMode / unmount aborts so they never flip authReady before the real request finishes.
+        if (ctrl.signal.aborted) return;
         setAuth({ authenticated: false, actorName: '', actorEmail: '', role: 'support' });
       })
-      .finally(() => setAuthReady(true));
+      .finally(() => {
+        if (ctrl.signal.aborted) return;
+        setAuthReady(true);
+      });
     return () => ctrl.abort();
   }, [authMode]);
 
@@ -198,6 +206,7 @@ export function AdminProvider({ children }: { children: ReactNode }) {
         actorEmail: account.email ?? email.trim(),
         role: account.staffRole as StaffRole,
       });
+      void registerAdminFcmToken();
       return { ok: true };
     } catch (err) {
       const msg = err instanceof ApiError ? err.message : 'Unable to sign in right now.';
@@ -205,10 +214,28 @@ export function AdminProvider({ children }: { children: ReactNode }) {
     }
   };
 
+  useEffect(() => {
+    if (authMode !== 'server' || !auth.authenticated) return;
+    let unsub: (() => void) | null = null;
+    void subscribeAdminForegroundPush(payload => {
+      if (typeof Notification !== 'undefined' && Notification.permission === 'granted' && payload.title) {
+        new Notification(payload.title, { body: payload.body ?? '' });
+      }
+    }).then(fn => {
+      unsub = fn;
+    });
+    return () => {
+      unsub?.();
+    };
+  }, [authMode, auth.authenticated]);
+
   const logout = () => {
     if (authMode === 'server') {
-      void logoutSession().catch(() => {
-        // clear local state regardless of network status
+      const fcmToken = getCachedAdminFcmToken() ?? undefined;
+      void unregisterAdminFcmToken().finally(() => {
+        void logoutSession(fcmToken).catch(() => {
+          // clear local state regardless of network status
+        });
       });
     }
     setAuth(prev => ({ ...prev, authenticated: false }));

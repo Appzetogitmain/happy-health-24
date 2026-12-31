@@ -21,15 +21,18 @@ import {
   CampRegistration,
   ContentVersion,
   HealthCamp,
+  ReportExport,
   SupportCase,
 } from '../modules/ops/ops.model.js';
 import {
   AmbulanceTrip,
   Appointment,
+  DoctorReview,
   LabOrder,
   PharmacyOrder,
   PharmacyQuote,
   PharmacyStock,
+  RefillReminder,
   SosIncident,
   SpecimenBarcode,
 } from '../modules/services/services.model.js';
@@ -162,6 +165,27 @@ export const migrations: Migration[] = [
         ContentVersion.createIndexes(),
         HealthCamp.createIndexes(),
         CampRegistration.createIndexes(),
+      ]);
+    },
+  },
+  {
+    id: '20261230_007_lab_recollection_index',
+    up: async () => {
+      try {
+        await LabOrder.collection.dropIndex('bookingId_1');
+      } catch {
+        // Index may not exist on fresh databases.
+      }
+      await LabOrder.collection.createIndex({ bookingId: 1, parentOrderId: 1 });
+    },
+  },
+  {
+    id: '20261230_008_p1_gaps_indexes',
+    up: async () => {
+      await Promise.all([
+        DoctorReview.createIndexes(),
+        RefillReminder.createIndexes(),
+        ReportExport.createIndexes(),
       ]);
     },
   },

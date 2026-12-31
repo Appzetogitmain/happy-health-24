@@ -103,8 +103,19 @@ const pharmacyQuoteSchema = new Schema(
     organizationId: { type: Schema.Types.ObjectId, ref: 'ProviderOrg', required: true },
     branchId: { type: Schema.Types.ObjectId, ref: 'Branch', required: true },
     patientId: { type: Schema.Types.ObjectId, ref: 'PatientProfile', required: true },
+    bookerAccountId: { type: Schema.Types.ObjectId, ref: 'Account', default: null },
     totalMinor: { type: Number, required: true, min: 0 },
     currency: { type: String, enum: ['INR'], default: 'INR', required: true },
+    items: {
+      type: [
+        {
+          offeringId: { type: Schema.Types.ObjectId, ref: 'ProviderOffering', required: true },
+          qty: { type: Number, required: true, min: 1 },
+          unitPriceMinor: { type: Number, required: true, min: 0 },
+        },
+      ],
+      default: [],
+    },
     status: { type: String, enum: ['open', 'accepted', 'rejected', 'expired'], default: 'open', required: true },
     validUntil: { type: Date, required: true },
     version: { type: Number, default: 1, required: true },
@@ -123,7 +134,7 @@ export const PharmacyQuote: Model<PharmacyQuoteDocument> =
 // C8C — Laboratory (payout eligible ONLY on published report)
 const labOrderSchema = new Schema(
   {
-    bookingId: { type: Schema.Types.ObjectId, ref: 'Booking', required: true, unique: true },
+    bookingId: { type: Schema.Types.ObjectId, ref: 'Booking', required: true },
     organizationId: { type: Schema.Types.ObjectId, ref: 'ProviderOrg', required: true },
     branchId: { type: Schema.Types.ObjectId, ref: 'Branch', required: true },
     patientId: { type: Schema.Types.ObjectId, ref: 'PatientProfile', required: true },
@@ -266,3 +277,64 @@ export type SosIncidentDocument = InferSchemaType<typeof sosIncidentSchema> & {
 export const SosIncident: Model<SosIncidentDocument> =
   (mongoose.models.SosIncident as Model<SosIncidentDocument> | undefined) ??
   mongoose.model<SosIncidentDocument>('SosIncident', sosIncidentSchema);
+
+export async function releaseReservedPharmacyStock(
+  order: PharmacyOrderDocument,
+  session?: mongoose.ClientSession,
+): Promise<boolean> {
+  let changed = false;
+  for (const item of order.items) {
+    if (!item.reserved) continue;
+    await PharmacyStock.updateOne(
+      { offeringId: item.offeringId, quantityReserved: { $gte: item.qty } },
+      { $inc: { quantityReserved: -item.qty } },
+      session ? { session } : undefined,
+    );
+    item.reserved = false;
+    changed = true;
+  }
+  return changed;
+}
+
+const doctorReviewSchema = new Schema(
+  {
+    appointmentId: { type: Schema.Types.ObjectId, ref: 'Appointment', required: true, unique: true },
+    bookingId: { type: Schema.Types.ObjectId, ref: 'Booking', required: true },
+    organizationId: { type: Schema.Types.ObjectId, ref: 'ProviderOrg', required: true },
+    practitionerAccountId: { type: Schema.Types.ObjectId, ref: 'Account', required: true },
+    patientAccountId: { type: Schema.Types.ObjectId, ref: 'Account', required: true },
+    rating: { type: Number, required: true, min: 1, max: 5 },
+    comment: { type: String, default: '', trim: true },
+    reply: { type: String, default: '', trim: true },
+    repliedAt: { type: Date, default: null },
+  },
+  { timestamps: true, collection: 'doctor_reviews' },
+);
+
+export type DoctorReviewDocument = InferSchemaType<typeof doctorReviewSchema> & {
+  _id: mongoose.Types.ObjectId;
+};
+export const DoctorReview: Model<DoctorReviewDocument> =
+  (mongoose.models.DoctorReview as Model<DoctorReviewDocument> | undefined) ??
+  mongoose.model<DoctorReviewDocument>('DoctorReview', doctorReviewSchema);
+
+const refillReminderSchema = new Schema(
+  {
+    accountId: { type: Schema.Types.ObjectId, ref: 'Account', required: true },
+    patientId: { type: Schema.Types.ObjectId, ref: 'PatientProfile', required: true },
+    medicineName: { type: String, required: true, trim: true },
+    dosageNote: { type: String, default: '', trim: true },
+    daysLeft: { type: Number, required: true, min: 0 },
+    enabled: { type: Boolean, default: true, required: true },
+    nextRemindAt: { type: Date, default: null },
+  },
+  { timestamps: true, collection: 'refill_reminders' },
+);
+
+refillReminderSchema.index({ accountId: 1, patientId: 1 });
+export type RefillReminderDocument = InferSchemaType<typeof refillReminderSchema> & {
+  _id: mongoose.Types.ObjectId;
+};
+export const RefillReminder: Model<RefillReminderDocument> =
+  (mongoose.models.RefillReminder as Model<RefillReminderDocument> | undefined) ??
+  mongoose.model<RefillReminderDocument>('RefillReminder', refillReminderSchema);

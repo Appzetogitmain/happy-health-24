@@ -27,6 +27,7 @@ import { callEmergency, demoOnly, MyFace, Screen } from '../components/Screen';
 import { useNav } from '../navigation/routes';
 import { useSos } from '../components/useSos';
 import { nick, useDemo } from '../store/demo';
+import { fetchFamilyInvitations, fetchPatients, isUserApiConfigured, openSosIncident } from '../lib/api';
 import { useSession } from '../store/session';
 import { clock, dayLabel, isoDay, shortDate } from '../utils/format';
 import { cleanPhone, formatPhone, isName, isPhone } from '../utils/validate';
@@ -41,6 +42,47 @@ export function FamilyClusterScreen() {
   const tx = useTx();
   const { session } = useSession();
   const { demo, set } = useDemo();
+  const isServer = isUserApiConfigured();
+  const [liveMembers, setLiveMembers] = useState<Array<{ id: string; fullName: string; kind: string }>>([]);
+  const [liveInvites, setLiveInvites] = useState<Array<{ id: string; relationship: string; status: string }>>([]);
+
+  useEffect(() => {
+    if (!isServer || !session.authToken) return;
+    Promise.all([fetchPatients(session.authToken), fetchFamilyInvitations(session.authToken)])
+      .then(([p, inv]) => {
+        setLiveMembers(p.items);
+        setLiveInvites(inv.items);
+      })
+      .catch(() => {});
+  }, [isServer, session.authToken]);
+
+  if (isServer) {
+    return (
+      <Screen title={tx('My family')} subtitle={tx('Synced with server')}>
+        <Section>
+          <SectionTitle title={tx('Patients on your account')} />
+          {liveMembers.length === 0 ? (
+            <T color={colors.sub}>{tx('No family members added yet.')}</T>
+          ) : (
+            liveMembers.map((m, i) => (
+              <Item key={m.id} first={i === 0} title={m.fullName} text={m.kind} />
+            ))
+          )}
+        </Section>
+        <Section>
+          <SectionTitle title={tx('Invitations')} />
+          {liveInvites.length === 0 ? (
+            <T color={colors.sub}>{tx('No pending invitations.')}</T>
+          ) : (
+            liveInvites.map((inv, i) => (
+              <Item key={inv.id} first={i === 0} title={inv.relationship} text={inv.status} />
+            ))
+          )}
+        </Section>
+      </Screen>
+    );
+  }
+
   const active = demo.members.filter(m => m.status === 'active').length + 1;
   const invited = demo.members.length + 1 - active;
   const full = demo.members.length >= MAX_MEMBERS;
@@ -433,11 +475,25 @@ export function SosActiveScreen() {
   const tx = useTx();
   const insets = useSafeAreaInsets();
   const { demo } = useDemo();
+  const { session } = useSession();
   const [seconds, setSeconds] = useState(0);
+  const [liveSos, setLiveSos] = useState<{ id: string; recipientCount: number; externalDeliveryStatus: string } | null>(null);
+  const [sosError, setSosError] = useState('');
   useEffect(() => {
     const timer = setInterval(() => setSeconds(s => s + 1), 1000);
     return () => clearInterval(timer);
   }, []);
+  useEffect(() => {
+    if (!isUserApiConfigured() || !session.authToken) return;
+    fetchPatients(session.authToken)
+      .then(res => {
+        const self = res.items.find(p => p.kind === 'self') ?? res.items[0];
+        if (!self) throw new Error('Complete patient profile before sending live SOS.');
+        return openSosIncident(session.authToken!, self.id);
+      })
+      .then(setLiveSos)
+      .catch(err => setSosError(err instanceof Error ? err.message : 'Could not open SOS incident'));
+  }, [session.authToken]);
   const states: [string, 'ok' | 'warn' | 'plain'][] = [
     ['Seen. On the way, 12 minutes', 'ok'],
     ['Seen 20 seconds ago', 'ok'],
@@ -449,9 +505,17 @@ export function SosActiveScreen() {
         <View style={[styles.activeTop, { paddingTop: insets.top + 12 }]}>
           <View style={styles.fill}>
             <T size={21} weight={800} color={colors.white} accessibilityRole="header">
-              {tx('SOS sent to {{n}} people', { n: demo.members.length })}
+              {liveSos
+                ? tx('SOS logged · {{n}} family alerts', { n: liveSos.recipientCount })
+                : tx('SOS sent to {{n}} people', { n: demo.members.length })}
             </T>
-            <T color={PALE_RED}>{tx('Sample screen. Live location on')}</T>
+            <T color={PALE_RED}>
+              {sosError
+                ? sosError
+                : liveSos
+                  ? tx('In-app inbox alert created (external SMS pending SMSIndia setup). Call 108/112 in emergencies.')
+                  : tx('Sample screen. Live location on')}
+            </T>
           </View>
           <T size={20} weight={800} color={colors.white}>
             {`${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`}

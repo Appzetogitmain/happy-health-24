@@ -30,7 +30,7 @@ src/
 npm run dev       # watch server
 npm run build     # compile TypeScript to dist/
 npm run migrate          # apply recorded schema/index migrations (requires MONGODB_URI)
-npm run bootstrap:admin  # create first super_admin from BOOTSTRAP_ADMIN_EMAIL & BOOTSTRAP_ADMIN_PASSWORD
+npm run seed:admin       # create super_admin from SEED_ADMIN_EMAIL & SEED_ADMIN_PASSWORD
 npm test                 # build + run unit/HTTP tests (DB lifecycle test runs only when TEST_MONGODB_URI is set)
 ```
 

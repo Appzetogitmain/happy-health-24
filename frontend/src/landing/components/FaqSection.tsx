@@ -48,7 +48,7 @@ export function FaqSection({ focusId }: FaqSectionProps) {
   }, [focusId]);
 
   return (
-    <section id="faq" className="scroll-mt-16 py-14 sm:py-16">
+    <section id="faq" className="scroll-mt-16 bg-hh-surface py-14 sm:py-16">
       <div className="mx-auto grid max-w-[1260px] grid-cols-1 items-start gap-8 px-5 sm:px-8 lg:grid-cols-12 lg:gap-12 lg:px-10">
         <div className="lg:col-span-5 space-y-2.5">
           <div className="text-[12px] font-semibold text-hh-link">FAQ</div>

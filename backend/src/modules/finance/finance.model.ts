@@ -52,7 +52,8 @@ const paymentAttemptSchema = new Schema(
   {
     bookingId: { type: Schema.Types.ObjectId, ref: 'Booking', required: true },
     payerAccountId: { type: Schema.Types.ObjectId, ref: 'Account', required: true },
-    provider: { type: String, enum: ['test_fixture', 'unconfigured'], required: true },
+    provider: { type: String, enum: ['razorpay', 'test_fixture', 'unconfigured'], required: true },
+    gatewayOrderId: { type: String, default: undefined, trim: true },
     externalRef: { type: String, default: undefined, trim: true },
     method: { type: String, enum: ['online', 'cod'], required: true },
     amountMinor: { type: Number, required: true, min: 0 },
@@ -146,7 +147,7 @@ const financialObligationSchema = new Schema(
     currency: { type: String, enum: ['INR'], default: 'INR', required: true },
     status: {
       type: String,
-      enum: ['not_eligible', 'eligible', 'held', 'scheduled', 'settled'],
+      enum: ['not_eligible', 'eligible', 'held', 'scheduled', 'settled', 'voided'],
       default: 'not_eligible',
       required: true,
     },

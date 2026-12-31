@@ -5,6 +5,7 @@ import { getRequestId } from '../../middleware/requestContext.js';
 import { getValidated, validate } from '../../middleware/validate.js';
 import { recordAudit } from '../../shared/audit.js';
 import { now } from '../../shared/clock.js';
+import { encryptField } from '../../shared/encryption.js';
 import { dateOnlySchema, objectIdSchema } from '../../shared/contracts.js';
 import { Account } from '../identity/identity.model.js';
 import { getAuth, requireAuth } from '../identity/auth.middleware.js';
@@ -60,7 +61,7 @@ router.post('/patients', requireAuth(['patient']), validate(createPatientSchema)
     fullName: body.fullName,
     dob: body.dob ?? null,
     gender: body.gender ?? 'prefer_not_to_say',
-    contactPhone: body.contactPhone ?? null,
+    contactPhone: body.contactPhone ? encryptField(body.contactPhone) : null,
     bloodGroup: body.bloodGroup ?? null,
     emergencyContact: body.emergencyContact,
     isMinor: body.isMinor,
@@ -121,6 +122,7 @@ router.get('/patients', requireAuth(['patient']), async (_req, res) => {
       fullName: p.fullName,
       dob: p.dob,
       gender: p.gender,
+      bloodGroup: p.bloodGroup,
       isMinor: p.isMinor,
       version: p.version,
     })),
@@ -384,5 +386,166 @@ router.post(
     });
   },
 );
+
+router.get('/patients/:patientId', requireAuth(['patient']), async (req, res) => {
+  const auth = getAuth(res);
+  const patientId = objectIdSchema.parse(req.params.patientId);
+  const p = await assertPatientAccess(auth.accountId, patientId, 'booking');
+  res.status(200).json({
+    id: p._id.toString(),
+    kind: p.kind,
+    fullName: p.fullName,
+    dob: p.dob,
+    gender: p.gender,
+    bloodGroup: p.bloodGroup,
+    isMinor: p.isMinor,
+    version: p.version,
+  });
+});
+
+const updatePatientSchema = {
+  params: z.object({ patientId: objectIdSchema }),
+  body: z.object({
+    fullName: z.string().min(2).max(120).optional(),
+    dob: dateOnlySchema.optional(),
+    gender: z.enum(['female', 'male', 'other', 'prefer_not_to_say']).optional(),
+    bloodGroup: z.string().max(8).optional(),
+    expectedVersion: z.number().int().min(1),
+  }),
+};
+
+router.patch(
+  '/patients/:patientId',
+  requireAuth(['patient']),
+  validate(updatePatientSchema),
+  async (_req, res) => {
+    const auth = getAuth(res);
+    const { params, body } = getValidated<typeof updatePatientSchema>(res);
+    await assertPatientAccess(auth.accountId, params.patientId, 'booking');
+    const updated = await PatientProfile.findOneAndUpdate(
+      { _id: params.patientId, version: body.expectedVersion },
+      {
+        $set: {
+          ...(body.fullName !== undefined ? { fullName: body.fullName } : {}),
+          ...(body.dob !== undefined ? { dob: body.dob } : {}),
+          ...(body.gender !== undefined ? { gender: body.gender } : {}),
+          ...(body.bloodGroup !== undefined ? { bloodGroup: body.bloodGroup } : {}),
+        },
+        $inc: { version: 1 },
+      },
+      { new: true },
+    );
+    if (!updated) {
+      throw new HttpError(409, 'Patient version conflict', undefined, 'STALE_VERSION');
+    }
+    res.status(200).json({ id: updated._id.toString(), version: updated.version });
+  },
+);
+
+router.get('/patients/:patientId/addresses', requireAuth(['patient']), async (req, res) => {
+  const auth = getAuth(res);
+  const patientId = objectIdSchema.parse(req.params.patientId);
+  await assertPatientAccess(auth.accountId, patientId, 'booking');
+  const items = await PatientAddress.find({ patientId }).sort({ isDefault: -1, createdAt: -1 }).lean();
+  res.status(200).json({
+    items: items.map(a => ({
+      id: a._id.toString(),
+      label: a.label,
+      line1: a.line1,
+      line2: a.line2,
+      city: a.city,
+      state: a.state,
+      postalCode: a.postalCode,
+      country: a.country,
+      isDefault: a.isDefault,
+    })),
+  });
+});
+
+const updateAddressSchema = {
+  params: z.object({ patientId: objectIdSchema, addressId: objectIdSchema }),
+  body: z.object({
+    label: z.string().min(1).max(60).optional(),
+    line1: z.string().min(3).max(200).optional(),
+    line2: z.string().max(200).optional(),
+    city: z.string().min(2).max(80).optional(),
+    state: z.string().min(2).max(80).optional(),
+    postalCode: z.string().min(4).max(12).optional(),
+    isDefault: z.boolean().optional(),
+  }),
+};
+
+router.patch(
+  '/patients/:patientId/addresses/:addressId',
+  requireAuth(['patient']),
+  validate(updateAddressSchema),
+  async (_req, res) => {
+    const auth = getAuth(res);
+    const { params, body } = getValidated<typeof updateAddressSchema>(res);
+    await assertPatientAccess(auth.accountId, params.patientId, 'booking');
+    if (body.isDefault) {
+      await PatientAddress.updateMany({ patientId: params.patientId }, { $set: { isDefault: false } });
+    }
+    const updated = await PatientAddress.findOneAndUpdate(
+      { _id: params.addressId, patientId: params.patientId },
+      { $set: body },
+      { new: true },
+    );
+    if (!updated) throw new HttpError(404, 'Address not found', undefined, 'NOT_FOUND');
+    res.status(200).json({ id: updated._id.toString(), isDefault: updated.isDefault });
+  },
+);
+
+router.delete(
+  '/patients/:patientId/addresses/:addressId',
+  requireAuth(['patient']),
+  async (req, res) => {
+    const auth = getAuth(res);
+    const patientId = objectIdSchema.parse(req.params.patientId);
+    const addressId = objectIdSchema.parse(req.params.addressId);
+    await assertPatientAccess(auth.accountId, patientId, 'booking');
+    const deleted = await PatientAddress.findOneAndDelete({ _id: addressId, patientId });
+    if (!deleted) throw new HttpError(404, 'Address not found', undefined, 'NOT_FOUND');
+    res.status(204).end();
+  },
+);
+
+router.get('/family-invitations', requireAuth(['patient']), async (_req, res) => {
+  const auth = getAuth(res);
+  const links = await FamilyLink.find({
+    $or: [{ ownerAccountId: auth.accountId }, { delegateAccountId: auth.accountId }],
+  })
+    .sort({ createdAt: -1 })
+    .limit(100)
+    .lean();
+  res.status(200).json({
+    items: links.map(l => ({
+      id: l._id.toString(),
+      patientId: l.patientId.toString(),
+      ownerAccountId: l.ownerAccountId.toString(),
+      delegateAccountId: l.delegateAccountId.toString(),
+      relationship: l.relationship,
+      status: l.status,
+      scopes: l.scopes,
+    })),
+  });
+});
+
+router.get('/privacy-requests', requireAuth(['patient']), async (_req, res) => {
+  const auth = getAuth(res);
+  const items = await PrivacyRequest.find({ accountId: auth.accountId })
+    .sort({ requestedAt: -1 })
+    .limit(50)
+    .lean();
+  res.status(200).json({
+    items: items.map(r => ({
+      id: r._id.toString(),
+      type: r.type,
+      status: r.status,
+      holdReason: r.holdReason,
+      requestedAt: r.requestedAt.toISOString(),
+    })),
+  });
+});
 
 export default router;

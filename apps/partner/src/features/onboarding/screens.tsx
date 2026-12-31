@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import { Image, Pressable, ScrollView, View } from 'react-native';
 import { Redirect, router } from 'expo-router';
+import { isMobileApiConfigured } from '@core/api';
+import { LivePartnerDocuments } from './LivePartnerSetup';
 import { useTx } from '@shared/i18n';
 import { colors, radius, space, themed } from '@shared/theme';
 import { Button, CheckRow, Chip, Divider, Field, Note, Row, Section, SectionTitle, ServiceImage, T, Tag } from '@shared/components/ui';
@@ -392,6 +394,11 @@ export function PlanSelection() {
 // ---------------------------------------------------------------- Documents (for active category)
 
 export function Docs() {
+  const { state } = useStore();
+  return isMobileApiConfigured() && state.authToken ? <LivePartnerDocuments /> : <DemoDocs />;
+}
+
+function DemoDocs() {
   const { state, set } = useStore();
   const tx = useTx();
   const id: CategoryId = state.category ?? 'doctor';

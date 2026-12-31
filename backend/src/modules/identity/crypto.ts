@@ -63,8 +63,8 @@ export function hashSessionToken(token: string): string {
 }
 
 export function generateOtpCode(): string {
-  // shortcut: fixed dev OTP 123456 for non-production local testing; remove when I1 SMS/OTP provider is wired.
-  if (env.NODE_ENV === 'development') {
+  // shortcut: fixed dev OTP 123456 only when SMSIndia isn't configured in development.
+  if (env.NODE_ENV === 'development' && !(process.env.SMSINDIA_API_KEY && process.env.SMSINDIA_SENDER_ID)) {
     return '123456';
   }
   return crypto.randomInt(0, 1_000_000).toString().padStart(6, '0');

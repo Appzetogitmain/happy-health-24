@@ -18,7 +18,7 @@ import {
   requirePermission,
   setSessionCookie,
 } from './auth.middleware.js';
-import { Account, OrgMembership, Session } from './identity.model.js';
+import { Account, DeviceToken, OrgMembership, Session } from './identity.model.js';
 import {
   authenticateWithCredentials,
   changeOwnPassword,
@@ -26,6 +26,8 @@ import {
   deactivateAccount,
   provisionPartnerRider,
   requestOtpChallenge,
+  requestPasswordReset,
+  resetPasswordWithOtp,
   revokeAllSessionsForAccount,
   revokeSession,
   rotateSession,
@@ -177,16 +179,59 @@ router.post('/auth/sessions/refresh', requireAuth(), async (_req, res) => {
   });
 });
 
-router.post('/auth/sessions/logout', requireAuth(), async (_req, res) => {
+const fcmTokenSchema = {
+  body: z.object({
+    token: z.string().min(10).max(4096),
+    platform: z.enum(['android', 'ios', 'web']),
+  }),
+};
+
+router.post('/auth/fcm-token', requireAuth(), validate(fcmTokenSchema), async (_req, res) => {
   const auth = getAuth(res);
-  await revokeSession(auth.sessionId, 'logout');
+  const { body } = getValidated<typeof fcmTokenSchema>(res);
+  await DeviceToken.findOneAndUpdate(
+    { token: body.token },
+    {
+      $set: {
+        accountId: auth.accountId,
+        sessionId: auth.sessionId,
+        context: auth.context,
+        platform: body.platform,
+      },
+    },
+    { upsert: true, new: true },
+  );
+  res.status(200).json({ saved: true });
+});
+
+router.delete('/auth/fcm-token', requireAuth(), async (req, res) => {
+  const auth = getAuth(res);
+  const token = typeof req.body?.token === 'string' ? req.body.token.trim() : '';
+  if (token) {
+    await DeviceToken.deleteOne({ token, accountId: auth.accountId });
+  } else {
+    await DeviceToken.deleteMany({ sessionId: auth.sessionId });
+  }
+  res.status(204).end();
+});
+
+router.post('/auth/sessions/logout', requireAuth(), async (req, res) => {
+  const auth = getAuth(res);
+  const token = typeof req.body?.fcmToken === 'string' ? req.body.fcmToken.trim() : '';
+  await Promise.all([
+    revokeSession(auth.sessionId, 'logout'),
+    DeviceToken.deleteMany(token ? { $or: [{ sessionId: auth.sessionId }, { token, accountId: auth.accountId }] } : { sessionId: auth.sessionId }),
+  ]);
   clearSessionCookie(res);
   res.status(204).end();
 });
 
 router.post('/auth/sessions/logout-all', requireAuth(), async (_req, res) => {
   const auth = getAuth(res);
-  await revokeAllSessionsForAccount(auth.accountId, 'logout_all');
+  await Promise.all([
+    revokeAllSessionsForAccount(auth.accountId, 'logout_all'),
+    DeviceToken.deleteMany({ accountId: auth.accountId }),
+  ]);
   clearSessionCookie(res);
   res.status(204).end();
 });
@@ -213,6 +258,44 @@ router.post(
       actorContext: auth.context,
       requestId: getRequestId(res),
     });
+    res.status(204).end();
+  },
+);
+
+const forgotPasswordSchema = {
+  body: z.object({
+    context: z.enum(['rider', 'admin']),
+    loginId: z.string().min(3).max(160),
+  }),
+};
+
+router.post(
+  '/auth/password/forgot',
+  authRateLimit,
+  validate(forgotPasswordSchema),
+  async (_req, res) => {
+    const { body } = getValidated<typeof forgotPasswordSchema>(res);
+    const result = await requestPasswordReset(body);
+    res.status(202).json(result);
+  },
+);
+
+const resetPasswordSchema = {
+  body: z.object({
+    context: z.enum(['rider', 'admin']),
+    loginId: z.string().min(3).max(160),
+    code: z.string().regex(/^\d{6}$/, 'Verification code must be 6 digits'),
+    newPassword: z.string().min(12).max(200),
+  }),
+};
+
+router.post(
+  '/auth/password/reset',
+  authRateLimit,
+  validate(resetPasswordSchema),
+  async (_req, res) => {
+    const { body } = getValidated<typeof resetPasswordSchema>(res);
+    await resetPasswordWithOtp({ ...body, requestId: getRequestId(res) });
     res.status(204).end();
   },
 );
@@ -326,6 +409,28 @@ router.get('/me/sessions', requireAuth(), async (_req, res) => {
     })),
   });
 });
+
+const revokeSingleSessionSchema = { params: z.object({ sessionId: objectIdSchema }) };
+
+router.delete(
+  '/me/sessions/:sessionId',
+  requireAuth(),
+  validate(revokeSingleSessionSchema),
+  async (_req, res) => {
+    const auth = getAuth(res);
+    const { params } = getValidated<typeof revokeSingleSessionSchema>(res);
+    const updated = await Session.findOneAndUpdate(
+      { _id: params.sessionId, accountId: auth.accountId, revokedAt: null },
+      { $set: { revokedAt: new Date(), revokedReason: 'user_revoked_device' } },
+      { new: true },
+    );
+    if (!updated) {
+      throw new HttpError(404, 'Active session not found', undefined, 'NOT_FOUND');
+    }
+    await DeviceToken.deleteMany({ sessionId: updated._id });
+    res.status(204).end();
+  },
+);
 
 const listStaffSchema = {
   query: paginationQuerySchema,
@@ -445,6 +550,58 @@ router.post(
     });
 
     res.status(200).json({ account: toPublicAccount(updated) });
+  },
+);
+
+const listAccountsByContextSchema = {
+  query: paginationQuerySchema,
+};
+
+router.get(
+  '/admin/users',
+  requireAuth(['admin']),
+  requirePermission('patients.read'),
+  validate(listAccountsByContextSchema),
+  async (_req, res) => {
+    const { query } = getValidated<typeof listAccountsByContextSchema>(res);
+    const filter: Record<string, unknown> = { context: 'patient' };
+    if (query.cursor) {
+      filter._id = { $lt: objectIdSchema.parse(query.cursor) };
+    }
+    const rows = await Account.find(filter)
+      .sort({ _id: -1 })
+      .limit(query.limit + 1)
+      .lean();
+    const page = buildCursorPage(rows, query.limit, row => row._id.toString());
+    res.status(200).json({
+      items: page.items.map(toPublicAccount),
+      nextCursor: page.nextCursor,
+      hasMore: page.hasMore,
+    });
+  },
+);
+
+router.get(
+  '/admin/riders',
+  requireAuth(['admin']),
+  requirePermission('providers.read'),
+  validate(listAccountsByContextSchema),
+  async (_req, res) => {
+    const { query } = getValidated<typeof listAccountsByContextSchema>(res);
+    const filter: Record<string, unknown> = { context: 'rider' };
+    if (query.cursor) {
+      filter._id = { $lt: objectIdSchema.parse(query.cursor) };
+    }
+    const rows = await Account.find(filter)
+      .sort({ _id: -1 })
+      .limit(query.limit + 1)
+      .lean();
+    const page = buildCursorPage(rows, query.limit, row => row._id.toString());
+    res.status(200).json({
+      items: page.items.map(toPublicAccount),
+      nextCursor: page.nextCursor,
+      hasMore: page.hasMore,
+    });
   },
 );
 

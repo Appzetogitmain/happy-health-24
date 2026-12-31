@@ -4,15 +4,16 @@ import { withTransaction } from '../../config/db.js';
 import { HttpError } from '../../middleware/errorHandler.js';
 import { getRequestId } from '../../middleware/requestContext.js';
 import { getValidated, validate } from '../../middleware/validate.js';
-import { AuditLog, recordAudit } from '../../shared/audit.js';
+import { AuditLog, OutboxEvent, recordAudit } from '../../shared/audit.js';
 import { now } from '../../shared/clock.js';
 import {
   buildCursorPage,
   objectIdSchema,
   paginationQuerySchema,
 } from '../../shared/contracts.js';
-import { Booking } from '../bookings/bookings.model.js';
+import { Booking, CancellationPolicy, PricingPolicy } from '../bookings/bookings.model.js';
 import {
+  CodPolicy,
   FinancialObligation,
   JournalEntry,
   PaymentAttempt,
@@ -20,11 +21,13 @@ import {
 } from '../finance/finance.model.js';
 import { assertOrgMember, getAuth, requireAuth, requirePermission } from '../identity/auth.middleware.js';
 import { assertPatientAccess } from '../patients/patients.access.js';
+import { PrivacyRequest } from '../patients/patients.model.js';
 import { DocumentSubmission } from '../providers/verification.model.js';
 import {
   CampRegistration,
   ContentVersion,
   HealthCamp,
+  ReportExport,
   SupportCase,
 } from './ops.model.js';
 
@@ -562,6 +565,375 @@ router.post(
     });
 
     res.status(201).json({ id: reg._id.toString(), status: reg.status });
+  },
+);
+
+router.get('/admin/cases', requireAuth(['admin']), requirePermission('support.read'), async (_req, res) => {
+  const rows = await SupportCase.find({}).sort({ _id: -1 }).limit(100).lean();
+  res.status(200).json({
+    items: rows.map(c => ({
+      id: c._id.toString(),
+      kind: c.kind,
+      status: c.status,
+      subject: c.subject,
+      bookingId: c.bookingId ? c.bookingId.toString() : null,
+      obligationId: c.obligationId ? c.obligationId.toString() : null,
+    })),
+  });
+});
+
+router.get('/camps', async (_req, res) => {
+  const rows = await HealthCamp.find({ status: 'open' }).sort({ startsAt: 1 }).limit(50).lean();
+  res.status(200).json({
+    items: rows.map(c => ({
+      id: c._id.toString(),
+      title: c.title,
+      city: c.city,
+      startsAt: c.startsAt.toISOString(),
+      capacity: c.capacity,
+      registeredCount: c.registeredCount,
+    })),
+  });
+});
+
+const createCampSchema = {
+  body: z.object({
+    title: z.string().min(3).max(160),
+    city: z.string().min(2).max(80),
+    startsAt: z.iso.datetime({ offset: true }),
+    capacity: z.number().int().min(1).max(10_000),
+  }),
+};
+
+router.post(
+  '/admin/camps',
+  requireAuth(['admin']),
+  requirePermission('content.manage'),
+  validate(createCampSchema),
+  async (_req, res) => {
+    const { body } = getValidated<typeof createCampSchema>(res);
+    const camp = await HealthCamp.create({
+      title: body.title,
+      city: body.city,
+      startsAt: new Date(body.startsAt),
+      capacity: body.capacity,
+      registeredCount: 0,
+      status: 'open',
+    });
+    res.status(201).json({ id: camp._id.toString(), title: camp.title, capacity: camp.capacity });
+  },
+);
+
+router.get('/admin/content', requireAuth(['admin']), requirePermission('content.read'), async (_req, res) => {
+  const rows = await ContentVersion.find({}).sort({ slug: 1, version: -1 }).limit(100).lean();
+  res.status(200).json({
+    items: rows.map(d => ({
+      id: d._id.toString(),
+      slug: d.slug,
+      locale: d.locale,
+      version: d.version,
+      title: d.title,
+      status: d.status,
+    })),
+  });
+});
+
+router.get(
+  '/admin/outbox/failed',
+  requireAuth(['admin']),
+  requirePermission('settings.manage'),
+  async (_req, res) => {
+    const rows = await OutboxEvent.find({ status: 'failed' })
+      .sort({ createdAt: -1 })
+      .limit(100)
+      .lean();
+    res.status(200).json({
+      items: rows.map(e => ({
+        eventId: e.eventId,
+        type: e.type,
+        aggregateType: e.aggregateType,
+        aggregateId: e.aggregateId,
+        attempts: e.attempts,
+        lastError: e.lastError,
+      })),
+    });
+  },
+);
+
+router.post(
+  '/admin/outbox/:eventId/retry',
+  requireAuth(['admin']),
+  requirePermission('settings.manage'),
+  async (req, res) => {
+    const auth = getAuth(res);
+    const eventId = String(req.params.eventId);
+    const updated = await OutboxEvent.findOneAndUpdate(
+      { eventId, status: 'failed' },
+      { $set: { status: 'pending', attempts: 0, availableAt: now(), lockedAt: null, lastError: null } },
+      { new: true },
+    );
+    if (!updated) throw new HttpError(404, 'Failed outbox event not found', undefined, 'NOT_FOUND');
+    await recordAudit({
+      actorId: auth.accountId,
+      actorContext: 'admin',
+      action: 'outbox.retried',
+      targetType: 'outbox_event',
+      targetId: eventId,
+      requestId: getRequestId(res),
+    });
+    res.status(200).json({ eventId, status: updated.status });
+  },
+);
+
+router.get(
+  '/admin/policies/:kind',
+  requireAuth(['admin']),
+  requirePermission('settings.manage'),
+  async (req, res) => {
+    const kind = req.params.kind;
+    if (kind === 'pricing') {
+      const items = await PricingPolicy.find({}).sort({ category: 1, version: -1 }).limit(100).lean();
+      res.status(200).json({ items });
+      return;
+    }
+    if (kind === 'cancellation') {
+      const items = await CancellationPolicy.find({}).sort({ category: 1, version: -1 }).limit(100).lean();
+      res.status(200).json({ items });
+      return;
+    }
+    if (kind === 'cod') {
+      const items = await CodPolicy.find({}).sort({ category: 1, version: -1 }).limit(100).lean();
+      res.status(200).json({ items });
+      return;
+    }
+    throw new HttpError(400, 'Unknown policy kind', undefined, 'BAD_REQUEST');
+  },
+);
+
+router.get(
+  '/admin/privacy-requests',
+  requireAuth(['admin']),
+  requirePermission('privacy.manage'),
+  async (_req, res) => {
+    const rows = await PrivacyRequest.find({}).sort({ requestedAt: -1 }).limit(100).lean();
+    res.status(200).json({
+      items: rows.map(r => ({
+        id: r._id.toString(),
+        accountId: r.accountId.toString(),
+        type: r.type,
+        status: r.status,
+        reason: r.reason,
+        holdReason: r.holdReason,
+        requestedAt: r.requestedAt.toISOString(),
+      })),
+    });
+  },
+);
+
+const resolvePrivacySchema = {
+  params: z.object({ requestId: objectIdSchema }),
+  body: z.object({ status: z.enum(['in_review', 'held', 'completed']), holdReason: z.string().max(400).default('') }),
+};
+
+router.post(
+  '/admin/privacy-requests/:requestId/resolve',
+  requireAuth(['admin']),
+  requirePermission('privacy.manage'),
+  validate(resolvePrivacySchema),
+  async (_req, res) => {
+    const auth = getAuth(res);
+    const { params, body } = getValidated<typeof resolvePrivacySchema>(res);
+    const updated = await PrivacyRequest.findByIdAndUpdate(
+      params.requestId,
+      {
+        $set: {
+          status: body.status,
+          holdReason: body.holdReason,
+          ...(body.status === 'completed' ? { resolvedAt: now(), resolvedBy: auth.accountId } : {}),
+        },
+      },
+      { new: true },
+    );
+    if (!updated) throw new HttpError(404, 'Privacy request not found', undefined, 'NOT_FOUND');
+    await recordAudit({
+      actorId: auth.accountId,
+      actorContext: 'admin',
+      action: `privacy.${body.status}`,
+      targetType: 'privacy_request',
+      targetId: updated._id.toString(),
+      reason: body.holdReason,
+      requestId: getRequestId(res),
+    });
+    res.status(200).json({ id: updated._id.toString(), status: updated.status });
+  },
+);
+
+router.get('/cases', requireAuth(['patient', 'partner', 'rider']), async (_req, res) => {
+  const auth = getAuth(res);
+  const rows = await SupportCase.find({ createdByAccountId: auth.accountId })
+    .sort({ _id: -1 })
+    .limit(100)
+    .lean();
+  res.status(200).json({
+    items: rows.map(c => ({
+      id: c._id.toString(),
+      kind: c.kind,
+      status: c.status,
+      subject: c.subject,
+      bookingId: c.bookingId ? c.bookingId.toString() : null,
+      createdAt: c.createdAt.toISOString(),
+    })),
+  });
+});
+
+const assignCaseSchema = {
+  params: z.object({ caseId: objectIdSchema }),
+  body: z.object({ staffAccountId: objectIdSchema }),
+};
+
+router.post(
+  '/admin/cases/:caseId/assign',
+  requireAuth(['admin']),
+  requirePermission('support.manage'),
+  validate(assignCaseSchema),
+  async (_req, res) => {
+    const auth = getAuth(res);
+    const { params, body } = getValidated<typeof assignCaseSchema>(res);
+    const updated = await SupportCase.findByIdAndUpdate(
+      params.caseId,
+      { $set: { assignedStaffId: body.staffAccountId, status: 'in_review' } },
+      { new: true },
+    );
+    if (!updated) throw new HttpError(404, 'Case not found', undefined, 'NOT_FOUND');
+    await recordAudit({
+      actorId: auth.accountId,
+      actorContext: 'admin',
+      action: 'case.assigned',
+      targetType: 'support_case',
+      targetId: updated._id.toString(),
+      requestId: getRequestId(res),
+      metadata: { assignedStaffId: body.staffAccountId },
+    });
+    res.status(200).json({ id: updated._id.toString(), assignedStaffId: body.staffAccountId, status: updated.status });
+  },
+);
+
+router.post(
+  '/camps/:campId/registrations/:regId/cancel',
+  requireAuth(['patient']),
+  async (req, res) => {
+    const auth = getAuth(res);
+    const campId = objectIdSchema.parse(req.params.campId);
+    const regId = objectIdSchema.parse(req.params.regId);
+    const result = await withTransaction(async session => {
+      const reg = await CampRegistration.findOne({
+        _id: regId,
+        campId,
+        accountId: auth.accountId,
+        status: { $in: ['registered', 'waitlisted'] },
+      }).session(session);
+      if (!reg) throw new HttpError(404, 'Active camp registration not found', undefined, 'NOT_FOUND');
+      const wasRegistered = reg.status === 'registered';
+      reg.status = 'cancelled';
+      await reg.save({ session });
+
+      let promotedId: string | null = null;
+      if (wasRegistered) {
+        const nextWaitlisted = await CampRegistration.findOneAndUpdate(
+          { campId, status: 'waitlisted' },
+          { $set: { status: 'registered' } },
+          { sort: { registeredAt: 1 }, new: true, session },
+        );
+        if (nextWaitlisted) {
+          promotedId = nextWaitlisted._id.toString();
+        } else {
+          await HealthCamp.updateOne(
+            { _id: campId, registeredCount: { $gt: 0 } },
+            { $inc: { registeredCount: -1 } },
+            { session },
+          );
+        }
+      }
+      return { status: reg.status, promotedId };
+    });
+    res.status(200).json(result);
+  },
+);
+
+const createExportSchema = {
+  body: z.object({
+    reportType: z.enum(['bookings', 'obligations', 'audit']),
+  }),
+};
+
+router.post(
+  '/admin/reports/exports',
+  requireAuth(['admin']),
+  requirePermission('reports.export'),
+  validate(createExportSchema),
+  async (_req, res) => {
+    const auth = getAuth(res);
+    const { body } = getValidated<typeof createExportSchema>(res);
+    let csvLines: string[];
+    if (body.reportType === 'bookings') {
+      const rows = await Booking.find({}).sort({ _id: -1 }).limit(1000).lean();
+      csvLines = [
+        'id,displayRef,category,status,paymentStatus,totalMinor,createdAt',
+        ...rows.map(b =>
+          [b._id, b.displayRef, b.category, b.status, b.paymentStatus, b.amounts?.totalMinor ?? 0, b.createdAt.toISOString()]
+            .map(escapeCsvCell)
+            .join(','),
+        ),
+      ];
+    } else if (body.reportType === 'obligations') {
+      const rows = await FinancialObligation.find({}).sort({ _id: -1 }).limit(1000).lean();
+      csvLines = [
+        'id,bookingId,organizationId,kind,status,amountMinor,currency',
+        ...rows.map(o =>
+          [o._id, o.bookingId, o.organizationId, o.kind, o.status, o.amountMinor, o.currency]
+            .map(escapeCsvCell)
+            .join(','),
+        ),
+      ];
+    } else {
+      const rows = await AuditLog.find({}).sort({ _id: -1 }).limit(1000).lean();
+      csvLines = [
+        'id,action,actorContext,targetType,targetId,occurredAt',
+        ...rows.map(a =>
+          [a._id, a.action, a.actorContext, a.targetType, a.targetId, a.occurredAt?.toISOString?.() ?? '']
+            .map(escapeCsvCell)
+            .join(','),
+        ),
+      ];
+    }
+    const created = await ReportExport.create({
+      reportType: body.reportType,
+      requestedBy: auth.accountId,
+      status: 'ready',
+      rowCount: Math.max(0, csvLines.length - 1),
+      csvContent: csvLines.join('\n'),
+      createdAt: now(),
+    });
+    res.status(201).json({
+      id: created._id.toString(),
+      reportType: created.reportType,
+      status: created.status,
+      rowCount: created.rowCount,
+    });
+  },
+);
+
+router.get(
+  '/admin/reports/exports/:exportId',
+  requireAuth(['admin']),
+  requirePermission('reports.export'),
+  async (req, res) => {
+    const exportId = objectIdSchema.parse(req.params.exportId);
+    const exp = await ReportExport.findById(exportId).lean();
+    if (!exp) throw new HttpError(404, 'Report export not found', undefined, 'NOT_FOUND');
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="${exp.reportType}-${exp._id.toString()}.csv"`);
+    res.status(200).send(exp.csvContent);
   },
 );
 

@@ -61,3 +61,94 @@ const REQUIRED_DOCS_BY_CATEGORY: Record<string, readonly string[]> = {
 export function getRequiredDocuments(category: string): readonly string[] {
   return REQUIRED_DOCS_BY_CATEGORY[category] ?? [];
 }
+
+// Admin-configurable required document rules per service category (covers all 17 R1 + R2 categories).
+const serviceDocumentItemSchema = new Schema(
+  {
+    key: { type: String, required: true, trim: true, lowercase: true },
+    label: { type: String, required: true, trim: true },
+    required: { type: Boolean, default: true, required: true },
+    requiresExpiry: { type: Boolean, default: true, required: true },
+    requiresNumber: { type: Boolean, default: true, required: true },
+    description: { type: String, default: '', trim: true },
+  },
+  { _id: false },
+);
+
+const serviceDocumentRuleSchema = new Schema(
+  {
+    category: { type: String, required: true, unique: true, trim: true, lowercase: true },
+    documents: { type: [serviceDocumentItemSchema], default: [] },
+    version: { type: Number, default: 1, required: true },
+    updatedBy: { type: Schema.Types.ObjectId, ref: 'Account', default: null },
+  },
+  { timestamps: true, collection: 'service_document_rules' },
+);
+
+export type ServiceDocumentRuleDocument = InferSchemaType<typeof serviceDocumentRuleSchema> & {
+  _id: mongoose.Types.ObjectId;
+};
+
+export const ServiceDocumentRule: Model<ServiceDocumentRuleDocument> =
+  (mongoose.models.ServiceDocumentRule as Model<ServiceDocumentRuleDocument> | undefined) ??
+  mongoose.model<ServiceDocumentRuleDocument>('ServiceDocumentRule', serviceDocumentRuleSchema);
+
+export type ServiceDocRuleItem = {
+  key: string;
+  label: string;
+  required: boolean;
+  requiresExpiry: boolean;
+  requiresNumber: boolean;
+  description: string;
+};
+
+export type DeduplicatedServiceDoc = ServiceDocRuleItem & {
+  categories: string[];
+  aliases: string[];
+};
+
+// Merges required docs across multiple selected services so shared documents are requested once.
+export function deduplicateServiceDocuments(
+  rules: Array<{ category: string; documents: ServiceDocRuleItem[] }>,
+): DeduplicatedServiceDoc[] {
+  const result: DeduplicatedServiceDoc[] = [];
+  const byKey = new Map<string, DeduplicatedServiceDoc>();
+  const byLabel = new Map<string, DeduplicatedServiceDoc>();
+
+  for (const rule of rules) {
+    for (const doc of rule.documents) {
+      const normKey = doc.key.trim().toLowerCase();
+      const normLabel = doc.label.trim().toLowerCase().replace(/\s+/g, ' ');
+      const existing = byKey.get(normKey) ?? byLabel.get(normLabel);
+      if (existing) {
+        if (!existing.categories.includes(rule.category)) {
+          existing.categories.push(rule.category);
+        }
+        if (existing.key !== normKey && !existing.aliases.includes(normKey)) {
+          existing.aliases.push(normKey);
+        }
+        existing.required = existing.required || doc.required;
+        existing.requiresExpiry = existing.requiresExpiry || doc.requiresExpiry;
+        existing.requiresNumber = existing.requiresNumber || doc.requiresNumber;
+        if (!existing.description && doc.description) {
+          existing.description = doc.description;
+        }
+      } else {
+        const entry: DeduplicatedServiceDoc = {
+          key: normKey,
+          label: doc.label.trim(),
+          required: doc.required,
+          requiresExpiry: doc.requiresExpiry,
+          requiresNumber: doc.requiresNumber,
+          description: doc.description ?? '',
+          categories: [rule.category],
+          aliases: [],
+        };
+        result.push(entry);
+        byKey.set(normKey, entry);
+        byLabel.set(normLabel, entry);
+      }
+    }
+  }
+  return result;
+}

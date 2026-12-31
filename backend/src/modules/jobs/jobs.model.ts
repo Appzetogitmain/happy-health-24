@@ -29,7 +29,7 @@ const jobSchema = new Schema(
     jobType: { type: String, enum: JOB_TYPES, required: true },
     status: {
       type: String,
-      enum: ['offered', 'accepted', 'in_progress', 'completed', 'declined', 'expired', 'reassigned'],
+      enum: ['offered', 'accepted', 'in_progress', 'completed', 'declined', 'expired', 'reassigned', 'cancelled'],
       default: 'offered',
       required: true,
     },
@@ -94,6 +94,7 @@ const notificationInboxSchema = new Schema(
     type: { type: String, required: true, trim: true },
     entityType: { type: String, default: null },
     entityId: { type: String, default: null },
+    eventId: { type: String, default: undefined },
     readAt: { type: Date, default: null },
     createdAt: { type: Date, required: true },
   },
@@ -101,6 +102,10 @@ const notificationInboxSchema = new Schema(
 );
 
 notificationInboxSchema.index({ recipientAccountId: 1, readAt: 1, createdAt: -1 });
+notificationInboxSchema.index(
+  { recipientAccountId: 1, eventId: 1 },
+  { unique: true, partialFilterExpression: { eventId: { $type: 'string' } } },
+);
 
 export type NotificationInboxDocument = InferSchemaType<typeof notificationInboxSchema> & {
   _id: mongoose.Types.ObjectId;

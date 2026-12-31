@@ -1,5 +1,7 @@
 import { Bell, CalendarDays, Check, Home, Lock, Phone, PhoneCall, Plus, ShieldAlert, UserRound } from 'lucide-react';
 import { useState } from 'react';
+import medicinesImg from '../../assets/services/medicines.webp';
+import priyaPhoto from '../../assets/photos/priya.webp';
 import {
   CARE_PATTERN_MATRIX,
   CARE_SUMMARY_TILES,
@@ -24,26 +26,57 @@ export function HeroPhonePreview() {
 
   return (
     <div className="relative flex flex-col items-center">
-      {/* Tall organic backdrop matching real smartphone aspect ratio */}
+      {/* Rich framed stage behind the hero smartphone */}
       <div
-        className="pointer-events-none absolute top-1/2 left-1/2 h-[440px] w-[285px] sm:h-[465px] sm:w-[310px] 2xl:h-[510px] 2xl:w-[330px] -translate-x-1/2 -translate-y-1/2 rounded-[48%_52%_44%_56%/54%_46%_54%_46%] bg-hh-tint/85 dark:bg-hh-tint/35"
+        className="pointer-events-none absolute top-1/2 left-1/2 h-[440px] w-[300px] sm:h-[480px] sm:w-[370px] -translate-x-1/2 -translate-y-1/2 rounded-[42px] border border-hh-tint-line/65 bg-hh-tint/55 shadow-[0_30px_80px_-30px_rgba(23,107,135,0.22)] dark:bg-hh-tint/25"
         aria-hidden="true"
       />
-      <div
-        className="pointer-events-none absolute -top-2 left-8 hidden text-hh-primary/45 sm:block"
-        aria-hidden="true"
-      >
-        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
-          <path d="M12 5v14M5 12h14" strokeLinecap="round" />
-        </svg>
+
+      {/* Left floating satellite card: Verified Doctor Video Consult + OTP */}
+      <div className="pointer-events-none absolute top-16 left-0 z-20 hidden w-[198px] items-center gap-2.5 rounded-2xl border border-hh-tint-line/80 bg-hh-surface/95 p-2.5 shadow-[0_16px_36px_-14px_rgba(23,107,135,0.24)] backdrop-blur-xs md:flex xl:left-0">
+        <img
+          src={priyaPhoto}
+          alt="Dr. Meera Shah"
+          className="h-9 w-9 shrink-0 rounded-xl object-cover"
+        />
+        <div className="min-w-0">
+          <div className="flex items-center gap-1 whitespace-nowrap text-[10px] font-semibold text-hh-good">
+            <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-hh-good" />
+            <span>Video ready · 5:45 pm</span>
+          </div>
+          <div className="truncate text-[11.5px] font-bold text-hh-ink">Dr. Meera Shah</div>
+          <div className="truncate text-[9.5px] text-hh-sub">4-digit OTP check-in</div>
+        </div>
       </div>
-      <div
-        className="pointer-events-none absolute right-8 bottom-20 hidden text-hh-aqua/70 sm:block"
-        aria-hidden="true"
-      >
-        <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
-          <path d="M12 21s-7-4.35-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 11c0 5.65-7 10-7 10Z" strokeLinejoin="round" />
-        </svg>
+
+      {/* Top-right floating satellite card: Family Cluster pill */}
+      <div className="pointer-events-none absolute top-10 right-0 z-20 hidden items-center gap-2 rounded-2xl border border-hh-line bg-hh-surface/95 px-3 py-2 shadow-[0_16px_36px_-14px_rgba(23,107,135,0.2)] backdrop-blur-xs md:flex xl:right-2">
+        <div className="flex -space-x-2">
+          {FAMILY_MEMBERS.map(m => (
+            <img
+              key={m.name}
+              src={m.photo}
+              alt={m.name}
+              className="h-6 w-6 rounded-full border-2 border-hh-surface object-cover"
+            />
+          ))}
+        </div>
+        <div className="text-[10.5px] leading-tight">
+          <div className="font-bold text-hh-ink">Family Cluster</div>
+          <div className="text-[9.5px] text-hh-sub">Self · Maa · Papa</div>
+        </div>
+      </div>
+
+      {/* Bottom-right floating satellite card: Pharmacy Bidding Savings */}
+      <div className="pointer-events-none absolute right-0 bottom-20 z-20 hidden w-[184px] items-center gap-2.5 rounded-2xl border border-hh-tint-line/70 bg-hh-surface/95 p-2.5 shadow-[0_16px_36px_-14px_rgba(23,107,135,0.24)] backdrop-blur-xs md:flex xl:right-2">
+        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-hh-pastel-peach p-1.5">
+          <img src={medicinesImg} alt="" className="h-full w-full object-contain" />
+        </span>
+        <div className="min-w-0">
+          <div className="text-[10px] font-bold text-hh-primary">3 local bids ready</div>
+          <div className="truncate text-[11.5px] font-bold text-hh-ink">Save ₹170 on Rx</div>
+          <div className="text-[9.5px] text-hh-sub">25 min doorstep OTP</div>
+        </div>
       </div>
 
       <PhoneFrame>
@@ -281,7 +314,8 @@ export function HeroPhonePreview() {
 
 export function FamilyClusterCard() {
   return (
-    <div className="mx-auto w-full max-w-[490px] rounded-2xl border border-hh-line bg-hh-surface p-5 shadow-[0_18px_45px_-18px_rgba(38,55,70,0.12)]">
+    <div className="relative mx-auto w-full max-w-[520px] rounded-[28px] border border-hh-tint-line/50 bg-hh-tint/45 p-4 sm:p-6 dark:bg-hh-tint/20">
+      <div className="rounded-2xl border border-hh-line bg-hh-surface p-5 shadow-[0_18px_45px_-18px_rgba(38,55,70,0.14)]">
       <div className="flex items-center justify-between gap-3">
         <div className="font-display text-lg font-bold text-hh-ink">Today</div>
         <div className="flex items-center gap-2.5">
@@ -326,6 +360,7 @@ export function FamilyClusterCard() {
             </div>
           </div>
         ))}
+      </div>
       </div>
     </div>
   );

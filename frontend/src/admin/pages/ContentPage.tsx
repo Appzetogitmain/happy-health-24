@@ -3,11 +3,15 @@ import { useState, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { DataTable, PageHeader, ReasonModal, SplitDrawer, StatusBadge, formatInr, type Column } from '../components/ui';
 import { useAdmin } from '../store/adminStore';
+import { LiveContentView } from './LiveAdminViews';
 import { approveDemoAd, changeDemoCampAttendance, demoAdPrice, demoAdVisible, demoUnusedAdCredit, partnerCanList, registerDemoCampAttendee } from '../store/demoRules';
 import type { BannerItem, HealthCamp, LegalDocument, MessageTemplate, PartnerAd, TranslationRow } from '../types';
 
 export function ContentPage() {
-  const { state, updateState, logAction } = useAdmin();
+  const { authMode, state, updateState, logAction } = useAdmin();
+  if (authMode === 'server') {
+    return <LiveContentView />;
+  }
   const [params] = useSearchParams();
   const requestedTab = params.get('tab');
   const [tab, setTab] = useState<'languages' | 'banners' | 'camps' | 'templates' | 'legal' | 'promotions'>(requestedTab === 'banners' || requestedTab === 'camps' || requestedTab === 'templates' || requestedTab === 'legal' || requestedTab === 'promotions' ? requestedTab : 'languages');

@@ -3,11 +3,15 @@ import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { DataTable, PageHeader, StatCard, formatInr, type Column } from '../components/ui';
 import { useAdmin } from '../store/adminStore';
+import { LiveReportsExportView, LiveSettingsView } from './LiveAdminViews';
 import { csvCell } from '../store/csv';
 import type { Partner } from '../types';
 
 export function SettingsPage() {
-  const { state, updateState, logAction } = useAdmin();
+  const { authMode, state, updateState, logAction } = useAdmin();
+  if (authMode === 'server') {
+    return <LiveSettingsView />;
+  }
   const [draft, setDraft] = useState(state.settings);
   const [saved, setSaved] = useState(false);
   const [areaState, setAreaState] = useState('');
@@ -119,7 +123,10 @@ export function SettingsPage() {
 }
 
 export function ReportsPage() {
-  const { state, logAction } = useAdmin();
+  const { authMode, state, logAction } = useAdmin();
+  if (authMode === 'server') {
+    return <LiveReportsExportView />;
+  }
   const [district, setDistrict] = useState('all');
   const [service, setService] = useState('all');
   const [from, setFrom] = useState('');

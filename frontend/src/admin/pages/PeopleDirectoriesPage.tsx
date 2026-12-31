@@ -3,11 +3,15 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { DataTable, FilterBar, PageHeader, ReasonModal, SplitDrawer, StatusBadge, formatInr, type Column } from '../components/ui';
 import { useAdmin } from '../store/adminStore';
+import { LiveProvidersView, LiveRidersView, LiveUsersView } from './LiveAdminViews';
 import { documentsReady } from '../store/demoRules';
 import type { Partner, PatientUser, Rider } from '../types';
 
 export function PartnersPage() {
-  const { auth, state, updateState, logAction } = useAdmin();
+  const { auth, authMode, state, updateState, logAction } = useAdmin();
+  if (authMode === 'server') {
+    return <LiveProvidersView />;
+  }
   const [search, setSearch] = useState('');
   const [catFilter, setCatFilter] = useState('all');
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -155,7 +159,10 @@ export function PartnersPage() {
 }
 
 export function RidersPage() {
-  const { auth, state, updateState, logAction } = useAdmin();
+  const { auth, authMode, state, updateState, logAction } = useAdmin();
+  if (authMode === 'server') {
+    return <LiveRidersView />;
+  }
   const [search, setSearch] = useState('');
   const [blockTarget, setBlockTarget] = useState<Rider | null>(null);
 
@@ -245,7 +252,10 @@ export function RidersPage() {
 }
 
 export function UsersPage() {
-  const { state, logAction } = useAdmin();
+  const { authMode, state, logAction } = useAdmin();
+  if (authMode === 'server') {
+    return <LiveUsersView />;
+  }
   const [search, setSearch] = useState('');
   const [revealedIds, setRevealedIds] = useState<Record<string, boolean>>({});
   const [reasonTarget, setReasonTarget] = useState<PatientUser | null>(null);

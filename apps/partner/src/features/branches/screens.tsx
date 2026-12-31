@@ -3,7 +3,9 @@ import { View } from 'react-native';
 import { router } from 'expo-router';
 import { useTx } from '@shared/i18n';
 import { colors, themed } from '@shared/theme';
-import { Button, CodeInput, Field, Note, Row, Section, SectionTitle, T, Tag } from '@shared/components/ui';
+import { Button, CodeInput, Field, Note, Row, Section, SectionTitle, T, Tag, Toggle } from '@shared/components/ui';
+import { isMobileApiConfigured, updateBranchApi } from '@core/api';
+import { LiveBranches } from '../onboarding/LivePartnerSetup';
 import { Choices, IconBox, Radio } from '@shared/components/blocks';
 import { notify } from '@shared/components/Toast';
 import { GitBranch, Plus } from '../../components/icons';
@@ -11,6 +13,11 @@ import { PartnerScreen } from '../../components/PartnerUI';
 import { useStore, type AccountRole } from '../../lib/store';
 
 export function Branches() {
+  const { state } = useStore();
+  return isMobileApiConfigured() && state.authToken ? <LiveBranches /> : <DemoBranches />;
+}
+
+function DemoBranches() {
   const { state, set } = useStore();
   const tx = useTx();
   const branches = state.branches ?? [];
@@ -117,17 +124,34 @@ export function Branches() {
       <Section style={styles.gap}>
         <SectionTitle title={tx('Switch branch')} />
         {branches.map(b => (
-          <Radio
-            key={b.id}
-            title={b.name}
-            text={`${b.address}, ${b.city} · ${b.pincode}`}
-            right={<Tag tone={b.active ? 'ok' : 'plain'} text={b.active ? tx('Active') : tx('Paused')} />}
-            on={b.id === activeId}
-            onPress={() => {
-              set(() => ({ activeBranchId: b.id }));
-              notify(tx('Switched to {{name}}', { name: b.name }));
-            }}
-          />
+          <View key={b.id}>
+            <Radio
+              title={b.name}
+              text={`${b.address}, ${b.city} · ${b.pincode}`}
+              right={<Tag tone={b.active ? 'ok' : 'plain'} text={b.active ? tx('Active') : tx('Paused')} />}
+              on={b.id === activeId}
+              onPress={() => {
+                set(() => ({ activeBranchId: b.id }));
+                notify(tx('Switched to {{name}}', { name: b.name }));
+              }}
+            />
+            {isMobileApiConfigured() && state.authToken && state.organizationId ? (
+              <Row gap={8}>
+                <Toggle
+                  on={b.active}
+                  label={tx('Online status for {{name}}', { name: b.name })}
+                  onChange={next => {
+                    updateBranchApi(state.authToken!, state.organizationId!, b.id, { online: next })
+                      .then(() => {
+                        set(s => ({ branches: (s.branches ?? []).map(x => (x.id === b.id ? { ...x, active: next } : x)) }));
+                      })
+                      .catch(() => notify(tx('Could not update branch status')));
+                  }}
+                />
+                <T size={12} color={colors.sub}>{b.active ? tx('Accepting orders') : tx('Paused')}</T>
+              </Row>
+            ) : null}
+          </View>
         ))}
       </Section>
 

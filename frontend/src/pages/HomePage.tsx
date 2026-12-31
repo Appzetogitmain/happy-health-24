@@ -1,6 +1,7 @@
 import { ChevronRight, Menu, Moon, Sun, X } from 'lucide-react';
 import { useState } from 'react';
 import { FaqSection } from '../landing/components/FaqSection';
+import { FooterSection } from '../landing/components/FooterSection';
 import {
   FamilyClusterCard,
   HeroPhonePreview,
@@ -9,6 +10,7 @@ import {
   TrendsPhonePreview,
 } from '../landing/components/PhoneShowcase';
 import { StoreBadge, StoreDownloadModal, type StorePlatform } from '../landing/components/StoreBadges';
+import { SectionBackdrop } from '../landing/components/SectionBackdrop';
 import { TeamNoteSection } from '../landing/components/TeamNoteSection';
 import { PASTEL_BG, TRUST_PILLARS } from '../landing/data';
 import { useTheme } from '../lib/theme';
@@ -113,9 +115,10 @@ export function HomePage() {
 
       <main>
         {/* 1. Hero Section — Fits cleanly on a single laptop screen */}
-        <section className="flex items-center overflow-hidden py-7 sm:py-9 lg:min-h-[min(calc(100svh-56px),700px)] lg:py-4">
-          <div className="mx-auto grid w-full max-w-[1260px] grid-cols-1 items-center gap-8 px-5 sm:px-8 lg:grid-cols-12 lg:gap-10 lg:px-10">
-            <div className="min-w-0 lg:col-span-6 space-y-4">
+        <section className="relative flex items-center overflow-hidden bg-hh-paper bg-hh-hero-wash py-7 sm:py-9 lg:min-h-[min(calc(100svh-56px),700px)] lg:py-4">
+          <SectionBackdrop variant="hero" />
+          <div className="relative mx-auto grid w-full max-w-[1260px] grid-cols-1 items-center gap-8 px-5 sm:px-8 lg:grid-cols-12 lg:gap-6 lg:px-10">
+            <div className="min-w-0 lg:col-span-5 space-y-4">
               <span className="inline-flex items-center gap-1.5 rounded-full border border-hh-tint-line bg-hh-tint/60 px-3 py-1 text-[12px] font-medium text-hh-link">
                 Available on iOS &amp; Android
               </span>
@@ -150,7 +153,7 @@ export function HomePage() {
               </div>
             </div>
 
-            <div className="lg:col-span-6">
+            <div className="lg:col-span-7">
               <HeroPhonePreview />
             </div>
           </div>
@@ -162,7 +165,7 @@ export function HomePage() {
         </div>
 
         {/* 2. Family & NRI Cluster Split */}
-        <section id="family-care" className="scroll-mt-16 py-16 sm:py-20">
+        <section id="family-care" className="scroll-mt-16 bg-hh-surface py-16 sm:py-20">
           <div className="mx-auto grid max-w-[1260px] grid-cols-1 items-center gap-10 px-5 sm:px-8 lg:grid-cols-12 lg:gap-12 lg:px-10">
             <div className="lg:col-span-5 space-y-4">
               <h2 className="font-display text-[1.9rem] leading-[1.1] font-bold tracking-[-0.03em] text-hh-ink sm:text-[2.35rem]">
@@ -195,8 +198,9 @@ export function HomePage() {
         </div>
 
         {/* 3. Health Locker & Care Patterns (Phone Left, Text Right) */}
-        <section id="features" className="scroll-mt-16 overflow-hidden py-16 sm:py-20">
-          <div className="mx-auto grid max-w-[1260px] grid-cols-1 items-center gap-10 px-5 sm:px-8 lg:grid-cols-12 lg:gap-12 lg:px-10">
+        <section id="features" className="relative scroll-mt-16 overflow-hidden bg-hh-band-cool py-16 sm:py-20">
+          <SectionBackdrop variant="left" />
+          <div className="relative mx-auto grid max-w-[1260px] grid-cols-1 items-center gap-10 px-5 sm:px-8 lg:grid-cols-12 lg:gap-12 lg:px-10">
             <div className="order-2 lg:order-1 lg:col-span-6">
               <TrendsPhonePreview />
             </div>
@@ -220,8 +224,9 @@ export function HomePage() {
         </div>
 
         {/* 4. Interactive Quick Care (Text Left, Interactive Phone Right) */}
-        <section id="quick-care" className="scroll-mt-16 overflow-hidden py-16 sm:py-20">
-          <div className="mx-auto grid max-w-[1260px] grid-cols-1 items-center gap-10 px-5 sm:px-8 lg:grid-cols-12 lg:gap-12 lg:px-10">
+        <section id="quick-care" className="relative scroll-mt-16 overflow-hidden bg-hh-surface py-16 sm:py-20">
+          <SectionBackdrop variant="right" />
+          <div className="relative mx-auto grid max-w-[1260px] grid-cols-1 items-center gap-10 px-5 sm:px-8 lg:grid-cols-12 lg:gap-12 lg:px-10">
             <div className="lg:col-span-6 space-y-4">
               <h2 className="font-display text-[1.9rem] leading-[1.1] font-bold tracking-[-0.03em] text-hh-ink sm:text-[2.35rem]">
                 Fast booking.{' '}
@@ -263,8 +268,9 @@ export function HomePage() {
         </div>
 
         {/* 5. Pharmacy Bidding & 4-Digit OTP Handshake */}
-        <section id="pharmacy-bids" className="scroll-mt-16 overflow-hidden py-16 sm:py-20">
-          <div className="mx-auto grid max-w-[1260px] grid-cols-1 items-center gap-10 px-5 sm:px-8 lg:grid-cols-12 lg:gap-12 lg:px-10">
+        <section id="pharmacy-bids" className="relative scroll-mt-16 overflow-hidden bg-hh-band-mint py-16 sm:py-20">
+          <SectionBackdrop variant="left" />
+          <div className="relative mx-auto grid max-w-[1260px] grid-cols-1 items-center gap-10 px-5 sm:px-8 lg:grid-cols-12 lg:gap-12 lg:px-10">
             <div className="order-2 lg:order-1 lg:col-span-6">
               <PharmacyBidPhonePreview />
             </div>
@@ -312,29 +318,32 @@ export function HomePage() {
         </div>
 
         {/* 6. "What matters when you actually use it" 2x2 Grid */}
-        <section className="py-16 sm:py-20">
+        <section className="bg-hh-surface py-16 sm:py-20">
           <div className="mx-auto max-w-[1260px] px-5 sm:px-8 lg:px-10">
             <h2 className="font-display max-w-[420px] text-[1.9rem] leading-[1.12] font-bold tracking-[-0.03em] text-hh-ink sm:text-[2.25rem]">
               What matters when you actually use it
             </h2>
 
-            <div className="mt-10 grid grid-cols-1 gap-x-12 gap-y-8 sm:grid-cols-2">
+            <div className="mt-10 grid grid-cols-1 gap-5 sm:grid-cols-2">
               {TRUST_PILLARS.map(item => (
-                <div key={item.title} className="border-t border-hh-line pt-6">
+                <div
+                  key={item.title}
+                  className="rounded-2xl border border-hh-line bg-hh-paper p-6 transition-colors hover:border-hh-tint-line"
+                >
                   <div className="flex items-start gap-4">
                     <div
                       className={[
-                        'flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-hh-line/80 p-1.5',
+                        'flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-hh-line/80 p-1.5',
                         PASTEL_BG[item.tone],
                       ].join(' ')}
                     >
                       <img src={item.icon} alt="" className="h-full w-full object-contain" />
                     </div>
                     <div>
-                      <h3 className="font-display text-[15px] font-bold text-hh-ink">
+                      <h3 className="font-display text-[15.5px] font-bold text-hh-ink">
                         {item.title}
                       </h3>
-                      <p className="mt-1 text-[13.5px] leading-relaxed text-hh-sub">
+                      <p className="mt-1.5 text-[13.5px] leading-relaxed text-hh-sub">
                         {item.description}
                       </p>
                     </div>
@@ -350,80 +359,10 @@ export function HomePage() {
 
         {/* 8. Simple Compact FAQ */}
         <FaqSection focusId={faqFocusId} />
-
-        <div className="mx-auto max-w-[1260px] px-5 sm:px-8 lg:px-10">
-          <div className="border-t border-hh-line/80" />
-        </div>
-
-        {/* 9. Bottom Download CTA Band */}
-        <section id="download" className="relative overflow-hidden py-20 sm:py-24">
-          <div
-            className="pointer-events-none absolute -bottom-16 -left-16 h-64 w-64 rounded-full bg-hh-tint/80 dark:bg-hh-tint/25"
-            aria-hidden="true"
-          />
-          <div
-            className="pointer-events-none absolute -right-12 -bottom-12 h-60 w-60 rounded-full bg-hh-pastel-peach/90 dark:bg-hh-accent-tint/25"
-            aria-hidden="true"
-          />
-
-          <div className="relative mx-auto max-w-[760px] px-5 text-center sm:px-8">
-            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl border border-hh-line bg-white p-2 shadow-sm">
-              <img src="/logo-mark.svg" alt="Happy Health 24" className="h-full w-full" />
-            </div>
-
-            <h2 className="mt-6 font-display text-[2rem] leading-[1.1] font-extrabold tracking-[-0.03em] text-hh-ink sm:text-[2.6rem]">
-              Get Happy Health 24 on iOS &amp; Android
-            </h2>
-            <p className="mx-auto mt-3 max-w-[460px] text-[14.5px] leading-relaxed text-hh-sub">
-              Free patient app, partner desk tools, and doorstep rider app—available in English and
-              22 Indian languages.
-            </p>
-
-            <div className="mt-7 flex flex-wrap items-center justify-center gap-3">
-              <StoreBadge platform="ios" onClick={openStoreModal} />
-              <StoreBadge platform="android" onClick={openStoreModal} />
-            </div>
-          </div>
-        </section>
       </main>
 
-      {/* Clean Minimal Footer */}
-      <footer className="border-t border-hh-line bg-hh-surface">
-        <div className="mx-auto flex max-w-[1260px] flex-col items-start justify-between gap-4 px-5 py-6 text-[12.5px] text-hh-sub sm:flex-row sm:items-center sm:px-8 lg:px-10">
-          <div className="flex items-center gap-2.5">
-            <span className="flex h-6 w-6 items-center justify-center rounded-md border border-hh-line bg-white p-0.5">
-              <img src="/logo-mark.svg" alt="" className="h-full w-full" />
-            </span>
-            <span className="font-semibold text-hh-ink">Happy Health 24</span>
-            <span>· Globalize Healthcare Pvt. Ltd., Vadodara</span>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-6">
-            <a href="#quick-care" className="hover:text-hh-ink">
-              Services
-            </a>
-            <a href="#family-care" className="hover:text-hh-ink">
-              Family Care
-            </a>
-            <a href="#pharmacy-bids" className="hover:text-hh-ink">
-              Pharmacy Bids
-            </a>
-            <a href="#team-note" className="hover:text-hh-ink">
-              Our Story
-            </a>
-            <a href="#faq" className="hover:text-hh-ink">
-              FAQ
-            </a>
-            <button
-              type="button"
-              onClick={() => openStoreModal('ios')}
-              className="font-medium text-hh-link hover:underline cursor-pointer"
-            >
-              iOS &amp; Android
-            </button>
-          </div>
-        </div>
-      </footer>
+      {/* Unified App Download CTA + Modern Footer */}
+      <FooterSection onOpenStore={openStoreModal} />
 
       <StoreDownloadModal
         open={modalOpen}

@@ -102,9 +102,9 @@ export const Session: Model<SessionDocument> =
 
 const otpChallengeSchema = new Schema(
   {
-    context: { type: String, enum: ['patient', 'partner'], required: true },
+    context: { type: String, enum: ACTOR_CONTEXTS, required: true },
     destination: { type: String, required: true, trim: true },
-    purpose: { type: String, enum: ['login'], default: 'login', required: true },
+    purpose: { type: String, enum: ['login', 'password_reset'], default: 'login', required: true },
     codeHash: { type: String, required: true },
     status: { type: String, enum: ['pending', 'consumed', 'invalidated'], default: 'pending', required: true },
     attempts: { type: Number, default: 0, required: true },
@@ -128,3 +128,26 @@ export type OtpChallengeDocument = InferSchemaType<typeof otpChallengeSchema> & 
 export const OtpChallenge: Model<OtpChallengeDocument> =
   (mongoose.models.OtpChallenge as Model<OtpChallengeDocument> | undefined) ??
   mongoose.model<OtpChallengeDocument>('OtpChallenge', otpChallengeSchema);
+
+// Device FCM tokens tied to login session: saved on login, deleted on logout / revocation / invalid FCM response.
+const deviceTokenSchema = new Schema(
+  {
+    accountId: { type: Schema.Types.ObjectId, ref: 'Account', required: true },
+    sessionId: { type: Schema.Types.ObjectId, ref: 'Session', default: null },
+    context: { type: String, enum: ACTOR_CONTEXTS, required: true },
+    token: { type: String, required: true, unique: true, trim: true },
+    platform: { type: String, enum: ['android', 'ios', 'web'], required: true },
+  },
+  { timestamps: true, collection: 'device_tokens' },
+);
+
+deviceTokenSchema.index({ accountId: 1, context: 1 });
+deviceTokenSchema.index({ sessionId: 1 });
+
+export type DeviceTokenDocument = InferSchemaType<typeof deviceTokenSchema> & {
+  _id: mongoose.Types.ObjectId;
+};
+
+export const DeviceToken: Model<DeviceTokenDocument> =
+  (mongoose.models.DeviceToken as Model<DeviceTokenDocument> | undefined) ??
+  mongoose.model<DeviceTokenDocument>('DeviceToken', deviceTokenSchema);

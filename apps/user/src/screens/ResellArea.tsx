@@ -8,6 +8,8 @@ import { notify } from '@shared/components/Toast';
 import { useTx } from '@shared/i18n';
 import { DemoNext, demoOnly, Missing, Screen, StatusTag } from '../components/Screen';
 import { FileRow, UploadSources } from '../components/Upload';
+import { isUserApiConfigured } from '../lib/api';
+import { ServerEmptyState } from '../components/ServerUnavailable';
 import { useNav, type ScreenProps } from '../navigation/routes';
 import { billTotal, changeBooking, useDemo, type BillLine, type FileItem, type Listing } from '../store/demo';
 import { clock, inr, isoDay } from '../utils/format';
@@ -41,6 +43,17 @@ export function ResellScreen() {
   const nav = useNav();
   const tx = useTx();
   const { demo, set } = useDemo();
+  if (isUserApiConfigured()) {
+    return (
+      <Screen title={tx('Equipment resale')}>
+        <ServerEmptyState
+          image="package"
+          title="Resale marketplace is not live yet"
+          text="Verified buyback and resale listings arrive in a later release phase (F2)."
+        />
+      </Screen>
+    );
+  }
   const [range, setRange] = useState('30');
   const [text, setText] = useState('');
   const others = within(

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { View } from 'react-native';
 import { Info } from '@shared/icons';
 import { colors, radius, space, themed } from '@shared/theme';
@@ -8,8 +8,11 @@ import { SampleMap, SHORT_ROUTE } from '@shared/components/SampleMap';
 import { notify } from '@shared/components/Toast';
 import { useTx } from '@shared/i18n';
 import { useBeneficiary } from '../components/Beneficiary';
-import { callEmergency, DayPicker, MapScreen } from '../components/Screen';
+import { callEmergency, DayPicker, MapScreen, Screen } from '../components/Screen';
 import { addOns, fare, hospitals, OPERATOR, vehicleOf, vehicles } from '../data/catalog';
+import { fetchOfferings, isUserApiConfigured, type LiveOffering } from '../lib/api';
+import { LiveBookingSheet } from '../components/LiveBookingSheet';
+import { ServerEmptyState } from '../components/ServerUnavailable';
 import { useNav, type ScreenProps } from '../navigation/routes';
 import { useDemo, type BillLine } from '../store/demo';
 import { dayLabel, inr, isoDay } from '../utils/format';
@@ -25,6 +28,62 @@ export function AmbulanceBookScreen({ route }: ScreenProps<'AmbulanceBook'>) {
   const nav = useNav();
   const tx = useTx();
   const { demo, book } = useDemo();
+  const isServer = isUserApiConfigured();
+  const [liveFleet, setLiveFleet] = useState<LiveOffering[]>([]);
+  const [selectedOffering, setSelectedOffering] = useState<LiveOffering | null>(null);
+  const [loadingFleet, setLoadingFleet] = useState(isServer);
+  useEffect(() => {
+    if (!isServer) return;
+    fetchOfferings('ambulance')
+      .then(r => setLiveFleet(r.items))
+      .catch(() => setLiveFleet([]))
+      .finally(() => setLoadingFleet(false));
+  }, [isServer]);
+
+  if (isServer) {
+    return (
+      <Screen title={hearse ? tx('Hearse van') : tx('Book ambulance')}>
+        <Section>
+          <Row gap={8}>
+            <Button kind="outline" title={tx('Call 108')} onPress={() => callEmergency('108')} style={{ flex: 1 }} />
+            <Button kind="outline" title={tx('Call 112')} onPress={() => callEmergency('112')} style={{ flex: 1 }} />
+          </Row>
+        </Section>
+        {loadingFleet ? (
+          <Section><T color={colors.sub}>{tx('Checking available ambulances...')}</T></Section>
+        ) : liveFleet.length === 0 ? (
+          <ServerEmptyState
+            image="ambulance"
+            title="No platform ambulances live yet"
+            text="Use 108 or 112 for immediate government emergency dispatch."
+          />
+        ) : (
+          <Section>
+            {liveFleet.map(v => (
+              <Row key={v.id} gap={10}>
+                <ServiceImage name="ambulance" box={44} />
+                <View style={{ flex: 1 }}>
+                  <T weight={700}>{v.title}</T>
+                  <T size={12} color={colors.sub}>
+                    {v.orgDisplayName ?? tx('Approved fleet')} · From ₹{Math.round(v.priceMinor / 100)}
+                  </T>
+                </View>
+                <Button title={tx('Book')} onPress={() => setSelectedOffering(v)} />
+              </Row>
+            ))}
+          </Section>
+        )}
+        <LiveBookingSheet
+          offering={selectedOffering}
+          onClose={() => setSelectedOffering(null)}
+          onBooked={() => {
+            setSelectedOffering(null);
+            nav.navigate('Main', { screen: 'bookings' });
+          }}
+        />
+      </Screen>
+    );
+  }
   const who = useBeneficiary(true, hearse ? tx('Who has passed away?') : undefined);
   const [vehicleId, setVehicleId] = useState(fleet[0]!.id);
   const [drop, setDrop] = useState(0);
