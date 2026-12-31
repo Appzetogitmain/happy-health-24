@@ -32,6 +32,7 @@
   "include": [
     "**/*.ts",
     "**/*.tsx",
+    "../../shared/assets.d.ts",
     "../../packages/mobile-core/**/*.ts",
     "../../packages/mobile-core/**/*.tsx"
   ],

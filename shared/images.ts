@@ -1,67 +1,113 @@
 import type { ImageSourcePropType } from 'react-native';
 import { imageTint } from './theme';
+import doctorsImg from './assets/services/doctors.webp';
+import medicinesImg from './assets/services/medicines.webp';
+import labServiceImg from './assets/services/lab.webp';
+import ambulanceImg from './assets/services/ambulance.webp';
+import videoImg from './assets/services/video.webp';
+import homevisitImg from './assets/services/homevisit.webp';
+import lockerImg from './assets/services/locker.webp';
+import helpdeskImg from './assets/services/helpdesk.webp';
+import heartImg from './assets/services/heart.webp';
+import toothImg from './assets/services/tooth.webp';
+import creamImg from './assets/services/cream.webp';
+import boneImg from './assets/services/bone.webp';
+import eyeImg from './assets/services/eye.webp';
+import babybottleImg from './assets/services/babybottle.webp';
+import inhalerImg from './assets/services/inhaler.webp';
+import brainImg from './assets/services/brain.webp';
+import thermometerImg from './assets/services/thermometer.webp';
+import syringeImg from './assets/services/syringe.webp';
+import bandageImg from './assets/services/bandage.webp';
+import clipboardImg from './assets/services/clipboard.webp';
+import dropImg from './assets/services/drop.webp';
+import shieldImg from './assets/services/shield.webp';
+import packageImg from './assets/services/package.webp';
+import xrayImg from './assets/services/xray.webp';
+import monitorImg from './assets/services/monitor.webp';
+import priyaPhoto from './assets/photos/priya.webp';
+import arjunPhoto from './assets/photos/arjun.webp';
+import rohanPhoto from './assets/photos/rohan.webp';
+import kavyaPhoto from './assets/photos/kavya.webp';
+import manPhoto from './assets/photos/man.webp';
+import womanPhoto from './assets/photos/woman.webp';
+import imranPhoto from './assets/photos/imran.webp';
+import labPhoto from './assets/photos/lab.webp';
+import couplePhoto from './assets/photos/couple.webp';
+import carePhoto from './assets/photos/care.webp';
+import med1Photo from './assets/photos/med1.webp';
+import med2Photo from './assets/photos/med2.webp';
+import med3Photo from './assets/photos/med3.webp';
+import rameshPhoto from './assets/photos/ramesh.webp';
+import agentPhoto from './assets/photos/agent.webp';
+import call2Photo from './assets/photos/call2.webp';
+import ambPhoto from './assets/photos/amb.webp';
+import splashLightVideo from './assets/brand/splash_light.mp4';
+import splashLightEnd from './assets/brand/splash_light_end.webp';
+import splashDarkVideo from './assets/brand/splash_dark.mp4';
+import splashDarkEnd from './assets/brand/splash_dark_end.webp';
 
 type Entry = { source: ImageSourcePropType; tint: string };
 
 /** 3D images rendered for this app. Originals: docs/design/3d-images. */
 export const serviceImages = {
-  doctors: { source: require('./assets/services/doctors.webp'), tint: imageTint.blue },
-  medicines: { source: require('./assets/services/medicines.webp'), tint: imageTint.peach },
-  lab: { source: require('./assets/services/lab.webp'), tint: imageTint.lavender },
-  ambulance: { source: require('./assets/services/ambulance.webp'), tint: imageTint.rose },
-  video: { source: require('./assets/services/video.webp'), tint: imageTint.mint },
-  homevisit: { source: require('./assets/services/homevisit.webp'), tint: imageTint.aqua },
-  locker: { source: require('./assets/services/locker.webp'), tint: imageTint.butter },
-  helpdesk: { source: require('./assets/services/helpdesk.webp'), tint: imageTint.grey },
-  heart: { source: require('./assets/services/heart.webp'), tint: imageTint.rose },
-  tooth: { source: require('./assets/services/tooth.webp'), tint: imageTint.blue },
-  cream: { source: require('./assets/services/cream.webp'), tint: imageTint.aqua },
-  bone: { source: require('./assets/services/bone.webp'), tint: imageTint.sand },
-  eye: { source: require('./assets/services/eye.webp'), tint: imageTint.blue },
-  babybottle: { source: require('./assets/services/babybottle.webp'), tint: imageTint.butter },
-  inhaler: { source: require('./assets/services/inhaler.webp'), tint: imageTint.mint },
-  brain: { source: require('./assets/services/brain.webp'), tint: imageTint.rose },
-  thermometer: { source: require('./assets/services/thermometer.webp'), tint: imageTint.mint },
-  syringe: { source: require('./assets/services/syringe.webp'), tint: imageTint.blue },
-  bandage: { source: require('./assets/services/bandage.webp'), tint: imageTint.peach },
-  clipboard: { source: require('./assets/services/clipboard.webp'), tint: imageTint.aqua },
-  drop: { source: require('./assets/services/drop.webp'), tint: imageTint.rose },
-  shield: { source: require('./assets/services/shield.webp'), tint: imageTint.aqua },
-  package: { source: require('./assets/services/package.webp'), tint: imageTint.sand },
-  xray: { source: require('./assets/services/xray.webp'), tint: imageTint.grey },
-  monitor: { source: require('./assets/services/monitor.webp'), tint: imageTint.lavender },
+  doctors: { source: doctorsImg, tint: imageTint.blue },
+  medicines: { source: medicinesImg, tint: imageTint.peach },
+  lab: { source: labServiceImg, tint: imageTint.lavender },
+  ambulance: { source: ambulanceImg, tint: imageTint.rose },
+  video: { source: videoImg, tint: imageTint.mint },
+  homevisit: { source: homevisitImg, tint: imageTint.aqua },
+  locker: { source: lockerImg, tint: imageTint.butter },
+  helpdesk: { source: helpdeskImg, tint: imageTint.grey },
+  heart: { source: heartImg, tint: imageTint.rose },
+  tooth: { source: toothImg, tint: imageTint.blue },
+  cream: { source: creamImg, tint: imageTint.aqua },
+  bone: { source: boneImg, tint: imageTint.sand },
+  eye: { source: eyeImg, tint: imageTint.blue },
+  babybottle: { source: babybottleImg, tint: imageTint.butter },
+  inhaler: { source: inhalerImg, tint: imageTint.mint },
+  brain: { source: brainImg, tint: imageTint.rose },
+  thermometer: { source: thermometerImg, tint: imageTint.mint },
+  syringe: { source: syringeImg, tint: imageTint.blue },
+  bandage: { source: bandageImg, tint: imageTint.peach },
+  clipboard: { source: clipboardImg, tint: imageTint.aqua },
+  drop: { source: dropImg, tint: imageTint.rose },
+  shield: { source: shieldImg, tint: imageTint.aqua },
+  package: { source: packageImg, tint: imageTint.sand },
+  xray: { source: xrayImg, tint: imageTint.grey },
+  monitor: { source: monitorImg, tint: imageTint.lavender },
 } satisfies Record<string, Entry>;
 export type ServiceImageName = keyof typeof serviceImages;
 
 /** Stock photos (Pexels) used as sample people until real providers join. */
 export const photos = {
-  priya: require('./assets/photos/priya.webp'),
-  arjun: require('./assets/photos/arjun.webp'),
-  rohan: require('./assets/photos/rohan.webp'),
-  kavya: require('./assets/photos/kavya.webp'),
-  man: require('./assets/photos/man.webp'),
-  woman: require('./assets/photos/woman.webp'),
-  imran: require('./assets/photos/imran.webp'),
-  lab: require('./assets/photos/lab.webp'),
-  couple: require('./assets/photos/couple.webp'),
-  care: require('./assets/photos/care.webp'),
-  med1: require('./assets/photos/med1.webp'),
-  med2: require('./assets/photos/med2.webp'),
-  med3: require('./assets/photos/med3.webp'),
-  ramesh: require('./assets/photos/ramesh.webp'),
-  agent: require('./assets/photos/agent.webp'),
-  call2: require('./assets/photos/call2.webp'),
-  amb: require('./assets/photos/amb.webp'),
+  priya: priyaPhoto,
+  arjun: arjunPhoto,
+  rohan: rohanPhoto,
+  kavya: kavyaPhoto,
+  man: manPhoto,
+  woman: womanPhoto,
+  imran: imranPhoto,
+  lab: labPhoto,
+  couple: couplePhoto,
+  care: carePhoto,
+  med1: med1Photo,
+  med2: med2Photo,
+  med3: med3Photo,
+  ramesh: rameshPhoto,
+  agent: agentPhoto,
+  call2: call2Photo,
+  amb: ambPhoto,
 } as const;
 export type PhotoName = keyof typeof photos;
 
 export const splash = {
   light: {
-    video: require('./assets/brand/splash_light.mp4'),
-    end: require('./assets/brand/splash_light_end.webp'),
+    video: splashLightVideo,
+    end: splashLightEnd,
   },
   dark: {
-    video: require('./assets/brand/splash_dark.mp4'),
-    end: require('./assets/brand/splash_dark_end.webp'),
+    video: splashDarkVideo,
+    end: splashDarkEnd,
   },
 } as const;

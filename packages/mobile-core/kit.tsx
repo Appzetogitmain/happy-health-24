@@ -13,13 +13,18 @@ import { notify, ToastHost } from '@shared/components/Toast';
 import { BottomBar, Button, CodeInput, Field, Header, Note, Page, Row, Section, T, Tag, type Tone } from '@shared/components/ui';
 import { Radio } from '@shared/components/blocks';
 import { cleanPhone, docState, isPhone, maskDate, parseDate, type Doc, type DocSpec, type DocState } from './rules';
+import interBold from './fonts/Inter-Bold.ttf';
+import interExtraBold from './fonts/Inter-ExtraBold.ttf';
+import interMedium from './fonts/Inter-Medium.ttf';
+import interRegular from './fonts/Inter-Regular.ttf';
+import interSemiBold from './fonts/Inter-SemiBold.ttf';
 
 const fonts = {
-  'Inter-Regular': require('./fonts/Inter-Regular.ttf'),
-  'Inter-Medium': require('./fonts/Inter-Medium.ttf'),
-  'Inter-SemiBold': require('./fonts/Inter-SemiBold.ttf'),
-  'Inter-Bold': require('./fonts/Inter-Bold.ttf'),
-  'Inter-ExtraBold': require('./fonts/Inter-ExtraBold.ttf'),
+  'Inter-Regular': interRegular,
+  'Inter-Medium': interMedium,
+  'Inter-SemiBold': interSemiBold,
+  'Inter-Bold': interBold,
+  'Inter-ExtraBold': interExtraBold,
 };
 
 /** Fonts, theme, language and toasts around the whole app. */

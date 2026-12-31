@@ -1,5 +1,5 @@
-const fs = require('fs');
-const path = require('path');
+import fs from 'fs';
+import path from 'path';
 
 const app = path.resolve(__dirname, '..');
 const read = file => fs.readFileSync(path.join(app, file), 'utf8');

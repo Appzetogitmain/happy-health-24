@@ -3,9 +3,12 @@
 //   npm run sign -- "C:\path\to\build.apk"     (or .aab for Google Play)
 // The key and its passwords stay on this PC: passwords go to the signing tool
 // through its environment and are never printed or written anywhere.
-const { spawnSync } = require('child_process');
-const fs = require('fs');
-const path = require('path');
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 // The key and its passwords live in ./credentials, which git ignores. HH_KEYS_DIR can point elsewhere.
 const KEYS = process.env.HH_KEYS_DIR || path.resolve(__dirname, '..', 'credentials');

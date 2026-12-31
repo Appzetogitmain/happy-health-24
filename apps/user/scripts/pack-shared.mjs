@@ -1,9 +1,11 @@
 /* eslint-env node */
 // App Builder sends only this folder, but the app also needs ../../shared.
 // This copies it to ./shared-copy just before a build. Never edit the copy.
-const fs = require('fs');
-const path = require('path');
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const from = path.resolve(__dirname, '..', '..', '..', 'shared');
 const to = path.resolve(__dirname, '..', 'shared-copy');
 
