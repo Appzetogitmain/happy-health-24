@@ -221,6 +221,7 @@ export const { Provider, useStore } = makeStore<State>('partner.v2', initial, {
       authToken: saved.authToken,
       accountId: saved.accountId,
       organizationId: saved.organizationId,
+      activeBranchId: saved.activeBranchId ?? '',
       business: saved.business,
       role: saved.role,
       approved: saved.approved ?? false,

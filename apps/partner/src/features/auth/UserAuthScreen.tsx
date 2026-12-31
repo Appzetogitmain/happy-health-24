@@ -22,6 +22,7 @@ import {
   createOrgBranchApi,
   createProviderOrgApi,
   fetchOrgBranchesApi,
+  fetchOrgEnrollmentsApi,
   fetchPartnerOrgsApi,
   isMobileApiConfigured,
   logoutMobileSession,
@@ -34,6 +35,7 @@ import { formatPhoneDisplay } from '../../components/PartnerUI';
 import { ArrowRight, Building2, CircleAlert, CircleX, Clock4, Eye, EyeOff, Lock, MapPin, Phone, ShieldCheck, User } from '../../components/icons';
 import { LOGIN_CHECKS, SAMPLE_PARTNER } from '../../config/loginChecks';
 import { initial, useStore } from '../../lib/store';
+import { enrolledCategoryIds } from '../../lib/serviceDocs';
 import { AnimatedWaves } from './AnimatedWaves';
 import { AuthField, ErrorText, PrimaryButton, SettingsSheet } from './AuthParts';
 import { useLoop, useShake } from './motion';
@@ -326,6 +328,7 @@ export function UserAuthScreen() {
     const isServer = isMobileApiConfigured();
     let organizationId: string | undefined;
     let activeBranchId: string | undefined;
+    let hydratedCategories: ReturnType<typeof enrolledCategoryIds> | undefined;
     let hydratedOrg:
       | { name: string; owner: string; city: string; address: string; pincode: string; phone: string | null; approved: boolean }
       | undefined;
@@ -371,10 +374,17 @@ export function UserAuthScreen() {
             return;
           }
           organizationId = first.id;
-          const branches = await fetchOrgBranchesApi(authToken, first.id).catch(() => ({ items: [] }));
+          const [branches, enrollmentsRes] = await Promise.all([
+            fetchOrgBranchesApi(authToken, first.id).catch(() => ({ items: [] })),
+            fetchOrgEnrollmentsApi(authToken, first.id).catch(() => ({ items: [] })),
+          ]);
           const mainBranch = branches.items[0];
           if (mainBranch) {
             activeBranchId = mainBranch.id;
+          }
+          const enrolled = enrolledCategoryIds(enrollmentsRes.items);
+          if (enrolled.length > 0) {
+            hydratedCategories = enrolled;
           }
           hydratedOrg = {
             name: first.displayName || first.legalName,
@@ -421,6 +431,14 @@ export function UserAuthScreen() {
             accountId,
             organizationId: isServer ? organizationId : (organizationId ?? now.organizationId),
             ...(activeBranchId ? { activeBranchId } : {}),
+            ...(isServer && hydratedCategories
+              ? {
+                  selectedCategories: hydratedCategories,
+                  category: hydratedCategories.includes(now.category as (typeof hydratedCategories)[number])
+                    ? now.category
+                    : hydratedCategories[0],
+                }
+              : {}),
             role: 'owner',
             phone: isServer ? phone || hydratedOrg?.phone || accountPhone || '' : now.phone ?? (phone || SAMPLE_PARTNER.phone),
             business: isServer

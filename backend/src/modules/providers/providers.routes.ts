@@ -8,10 +8,12 @@ import { recordAudit } from '../../shared/audit.js';
 import { now } from '../../shared/clock.js';
 import { encryptField } from '../../shared/encryption.js';
 import {
+  ALL_SERVICE_CATEGORIES,
   INITIAL_CATEGORIES,
   buildCursorPage,
   dateOnlySchema,
   nonNegativeMinorSchema,
+  normalizeServiceCategory,
   objectIdSchema,
   paginationQuerySchema,
 } from '../../shared/contracts.js';
@@ -26,13 +28,19 @@ import { revokeAllSessionsForAccount } from '../identity/identity.service.js';
 import { NotificationInbox } from '../jobs/jobs.model.js';
 import { sendPushToAccounts } from '../jobs/push.js';
 import { Attachment } from '../records/records.model.js';
-import { CapacityWindow } from '../bookings/bookings.model.js';
+import { Booking, CapacityWindow } from '../bookings/bookings.model.js';
 import { PharmacyStock } from '../services/services.model.js';
 import { CatalogItem, ProviderOffering } from './catalog.model.js';
 import { checkEnrollmentEligibility, evaluateEnrollmentEligibility } from './eligibility.js';
 import { fetchAdminProviderFullDetail } from './partnerDetail.js';
 import { Branch, ProviderOrg, ServiceEnrollment, Vehicle } from './providers.model.js';
-import { DocumentSubmission, ServiceDocumentRule, deduplicateServiceDocuments, getRequiredDocuments } from './verification.model.js';
+import {
+  DocumentSubmission,
+  ServiceDocumentRule,
+  deduplicateServiceDocuments,
+  getDefaultServiceDocItems,
+  getRequiredDocuments,
+} from './verification.model.js';
 
 const router = Router();
 
@@ -131,7 +139,7 @@ router.post(
 const enrollSchema = {
   params: z.object({ orgId: objectIdSchema, branchId: objectIdSchema }),
   body: z.object({
-    category: z.enum(INITIAL_CATEGORIES),
+    category: z.string().min(2).max(40),
   }),
 };
 
@@ -143,26 +151,50 @@ router.post(
   validate(enrollSchema),
   async (_req, res) => {
     const { params, body } = getValidated<typeof enrollSchema>(res);
+    const category = normalizeServiceCategory(body.category);
+    if (!category) {
+      throw new HttpError(400, 'Unsupported service category', undefined, 'VALIDATION_FAILED');
+    }
+
     const branch = await Branch.findOne({ _id: params.branchId, organizationId: params.orgId }).lean();
     if (!branch) {
       throw new HttpError(404, 'Branch not found for organization', undefined, 'NOT_FOUND');
     }
 
+    const ruleDoc = await ServiceDocumentRule.findOne({ category }).lean();
+    const requiredDocuments = ruleDoc
+      ? ruleDoc.documents.filter(d => d.required).map(d => d.key)
+      : getRequiredDocuments(category);
+
+    const existing = await ServiceEnrollment.findOne({
+      branchId: params.branchId,
+      category,
+    }).lean();
+    if (existing) {
+      res.status(200).json({
+        id: existing._id.toString(),
+        category: existing.category,
+        verificationStatus: existing.verificationStatus,
+        requiredDocuments,
+      });
+      return;
+    }
+
     const enrollment = await ServiceEnrollment.create({
       organizationId: params.orgId,
       branchId: params.branchId,
-      category: body.category,
+      category,
       verificationStatus: 'draft',
       online: false,
       suspended: false,
-      ruleVersion: 'v1',
+      ruleVersion: ruleDoc ? `v${ruleDoc.version}` : 'v1',
     });
 
     res.status(201).json({
       id: enrollment._id.toString(),
       category: enrollment.category,
       verificationStatus: enrollment.verificationStatus,
-      requiredDocuments: getRequiredDocuments(enrollment.category),
+      requiredDocuments,
     });
   },
 );
@@ -1087,6 +1119,27 @@ router.patch(
   },
 );
 
+router.delete(
+  '/providers/orgs/:orgId/enrollments/:enrollmentId',
+  requireAuth(['partner']),
+  requireOrgScope(req => req.params.orgId as string | undefined, ['owner', 'manager']),
+  async (req, res) => {
+    const orgId = objectIdSchema.parse(req.params.orgId);
+    const enrollmentId = objectIdSchema.parse(req.params.enrollmentId);
+    const enrollment = await ServiceEnrollment.findOne({ _id: enrollmentId, organizationId: orgId }).lean();
+    if (!enrollment) throw new HttpError(404, 'Enrollment not found', undefined, 'NOT_FOUND');
+    if (enrollment.verificationStatus === 'approved') {
+      throw new HttpError(409, 'Approved service cannot be removed; switch it offline instead', undefined, 'CONFLICT');
+    }
+    const hasBookings = await Booking.exists({ enrollmentId: enrollment._id });
+    if (hasBookings) {
+      throw new HttpError(409, 'Service has existing bookings and cannot be removed', undefined, 'CONFLICT');
+    }
+    await ServiceEnrollment.deleteOne({ _id: enrollment._id, organizationId: orgId });
+    res.status(200).json({ deleted: true, id: enrollmentId });
+  },
+);
+
 const updateOfferingSchema = {
   params: z.object({ orgId: objectIdSchema, offeringId: objectIdSchema }),
   body: z.object({
@@ -1471,26 +1524,6 @@ router.patch(
   },
 );
 
-const ALL_SERVICE_CATEGORIES = [
-  'doctor',
-  'pharmacy',
-  'laboratory',
-  'ambulance',
-  'wholesale',
-  'radiology',
-  'blood',
-  'ivf',
-  'oxygen',
-  'nursing',
-  'rehab',
-  'hospital',
-  'mediclaim',
-  'equipment',
-  'hearse',
-  'therapies',
-  'other',
-] as const;
-
 const serviceDocItemZod = z.object({
   key: z.string().regex(/^[a-z0-9_]{2,60}$/, 'Use lowercase letters, numbers, and underscores'),
   label: z.string().min(2).max(120),
@@ -1507,13 +1540,17 @@ const upsertServiceDocRuleSchema = {
   }),
 };
 
-// Public/partner read: returns DB-configured required docs per category (falls back to default R1 keys if unconfigured).
+// Public/partner read: returns DB-configured required docs per category (falls back to built-in 17-service rules if unconfigured).
 router.get('/service-document-rules', async (req, res) => {
   const raw = typeof req.query.categories === 'string' ? req.query.categories : '';
-  const requested = raw
-    .split(',')
-    .map(c => c.trim().toLowerCase())
-    .filter(c => (ALL_SERVICE_CATEGORIES as readonly string[]).includes(c));
+  const requested = [
+    ...new Set(
+      raw
+        .split(',')
+        .map(c => normalizeServiceCategory(c))
+        .filter((c): c is NonNullable<typeof c> => c !== null),
+    ),
+  ];
   const filter = requested.length > 0 ? { category: { $in: requested } } : {};
   const rows = await ServiceDocumentRule.find(filter).lean();
   const byCategory = new Map(rows.map(r => [r.category, r]));
@@ -1536,19 +1573,11 @@ router.get('/service-document-rules', async (req, res) => {
         })),
       };
     }
-    const defaults = getRequiredDocuments(category);
     return {
       category,
       configured: false,
       version: 0,
-      documents: defaults.map(key => ({
-        key,
-        label: key.replace(/_/g, ' ').replace(/\b\w/g, ch => ch.toUpperCase()),
-        required: true,
-        requiresExpiry: true,
-        requiresNumber: true,
-        description: '',
-      })),
+      documents: getDefaultServiceDocItems(category),
     };
   });
 

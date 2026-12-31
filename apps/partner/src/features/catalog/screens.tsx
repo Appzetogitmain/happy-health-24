@@ -1,9 +1,20 @@
-import React, { memo, useCallback, useMemo, useRef, useState, type ComponentRef } from 'react';
+import React, { memo, useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import { FlatList, Image, KeyboardAvoidingView, Pressable, ScrollView, TextInput, View, type ListRenderItemInfo } from 'react-native';
-import { router, useCanGoBack, useLocalSearchParams } from 'expo-router';
+import { router, useCanGoBack, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { isMobileApiConfigured } from '@core/api';
-import { LiveCatalogSetup } from '../onboarding/LivePartnerSetup';
+import {
+  createEnrollmentApi,
+  deleteEnrollmentApi,
+  fetchOrgBranchesApi,
+  fetchOrgDocumentsApi,
+  fetchOrgEnrollmentsApi,
+  fetchPartnerOrgsApi,
+  fetchServiceDocumentRulesApi,
+  getMobileApiBase,
+  isMobileApiConfigured,
+  updateEnrollmentApi,
+  type DynamicServiceDocDef,
+} from '@core/api';
 import { useTx } from '@shared/i18n';
 import { colors, font, isDark, themed } from '@shared/theme';
 import { serviceImages } from '@shared/images';
@@ -84,6 +95,62 @@ import {
   type CommonKycData,
   type OnboardingStatus,
 } from '../../lib/store';
+import {
+  categoryShortLabel,
+  deduplicateLocalSpecs,
+  enrolledCategoryIds,
+  findSubmittedDoc,
+  mergeServiceRuleDocs,
+  submitServerProviderDoc,
+  toBackendCategory,
+  toFrontendCategoryId,
+} from '../../lib/serviceDocs';
+import { docStatusOf, STATUS_META } from '../compliance/logic';
+
+type OrgEnrollmentItem = Awaited<ReturnType<typeof fetchOrgEnrollmentsApi>>['items'][number];
+type OrgDocItem = Awaited<ReturnType<typeof fetchOrgDocumentsApi>>['items'][number];
+type OrgBranchItem = Awaited<ReturnType<typeof fetchOrgBranchesApi>>['items'][number];
+
+function enrollmentStatusMeta(
+  status: string,
+  online: boolean,
+): { label: string; tone: 'ok' | 'warn' | 'bad' | 'info' | 'plain' } {
+  switch (status) {
+    case 'approved':
+      return online ? { label: 'Approved · Live', tone: 'ok' } : { label: 'Approved · Offline', tone: 'plain' };
+    case 'under_review':
+      return { label: 'Under review', tone: 'info' };
+    case 'submitted':
+      return { label: 'Submitted', tone: 'info' };
+    case 'changes_requested':
+      return { label: 'Changes requested', tone: 'warn' };
+    case 'rejected':
+      return { label: 'Rejected', tone: 'bad' };
+    case 'expired':
+      return { label: 'Expired', tone: 'bad' };
+    default:
+      return { label: 'Draft', tone: 'warn' };
+  }
+}
+
+function liveDocStatusMeta(
+  reviewStatus: string | undefined,
+  required: boolean,
+): { label: string; tone: 'ok' | 'warn' | 'bad' | 'info' | 'plain' } {
+  switch (reviewStatus) {
+    case 'approved':
+      return { label: 'Approved', tone: 'ok' };
+    case 'rejected':
+      return { label: 'Rejected', tone: 'bad' };
+    case 'changes_requested':
+      return { label: 'Fix needed', tone: 'warn' };
+    case 'submitted':
+    case 'under_review':
+      return { label: 'Under review', tone: 'info' };
+    default:
+      return required ? { label: 'Needed', tone: 'warn' } : { label: 'Optional', tone: 'plain' };
+  }
+}
 
 function formatMimeLabel(mimes: AcceptedMime[]): string {
   const hasPdf = mimes.includes('application/pdf');
@@ -145,12 +212,19 @@ type ServiceTileProps = {
   authority: string;
   verifyCount: number;
   docCount: number;
+  docSummaryLine?: string;
+  statusLabel?: string;
+  statusTone?: 'ok' | 'warn' | 'bad' | 'info' | 'plain';
+  canRemove?: boolean;
+  onlineToggleLabel?: string;
+  busy?: boolean;
   image: (typeof categories)[CategoryId]['image'];
   release: 1 | 2;
   isOn: boolean;
   done: boolean;
   desktop: boolean;
   onToggle: (id: CategoryId) => void;
+  onToggleOnline?: (id: CategoryId) => void;
   onSetup: (id: CategoryId) => void;
 };
 
@@ -161,19 +235,49 @@ const ServiceTile = memo(function ServiceTile({
   authority,
   verifyCount,
   docCount,
+  docSummaryLine,
+  statusLabel,
+  statusTone,
+  canRemove = true,
+  onlineToggleLabel,
+  busy = false,
   image,
   release,
   isOn,
   done,
   desktop,
   onToggle,
+  onToggleOnline,
   onSetup,
 }: ServiceTileProps) {
   const tx = useTx();
   const dark = isDark();
   const handleToggle = useCallback(() => onToggle(id), [id, onToggle]);
+  const handleToggleOnline = useCallback(() => onToggleOnline?.(id), [id, onToggleOnline]);
   const handleSetup = useCallback(() => onSetup(id), [id, onSetup]);
   const [confirmRemove, setConfirmRemove] = useState(false);
+
+  const pillTone = statusTone ?? (done ? 'ok' : 'warn');
+  const pillStyle =
+    pillTone === 'ok'
+      ? styles.csStatusDone
+      : pillTone === 'bad'
+      ? styles.csStatusBad
+      : pillTone === 'info'
+      ? styles.csStatusInfo
+      : pillTone === 'plain'
+      ? styles.csStatusPlain
+      : styles.csStatusPending;
+  const pillColor =
+    pillTone === 'ok'
+      ? dark ? '#63D193' : '#0A7A43'
+      : pillTone === 'bad'
+      ? dark ? '#FCA5A5' : colors.bad
+      : pillTone === 'info'
+      ? md3.primary
+      : pillTone === 'plain'
+      ? md3.onSurfaceVariant
+      : dark ? '#F4C36E' : '#8A5300';
 
   return (
     <View
@@ -199,18 +303,14 @@ const ServiceTile = memo(function ServiceTile({
               {tx(title)}
             </T>
             {isOn ? (
-              <View style={done ? styles.csStatusDone : styles.csStatusPending}>
-                {done ? (
-                  <Check size={11} color={dark ? '#63D193' : '#0A7A43'} strokeWidth={3} />
+              <View style={pillStyle}>
+                {pillTone === 'ok' ? (
+                  <Check size={11} color={pillColor} strokeWidth={3} />
                 ) : (
-                  <Clock size={11} color={dark ? '#F4C36E' : '#8A5300'} strokeWidth={2.5} />
+                  <Clock size={11} color={pillColor} strokeWidth={2.5} />
                 )}
-                <T
-                  size={10.5}
-                  weight={700}
-                  color={done ? (dark ? '#63D193' : '#0A7A43') : dark ? '#F4C36E' : '#8A5300'}
-                  maxFontSizeMultiplier={1.1}>
-                  {done ? tx('Verified') : tx('Pending')}
+                <T size={10.5} weight={700} color={pillColor} maxFontSizeMultiplier={1.1}>
+                  {statusLabel ? tx(statusLabel) : done ? tx('Verified') : tx('Pending')}
                 </T>
               </View>
             ) : release === 1 ? (
@@ -235,13 +335,13 @@ const ServiceTile = memo(function ServiceTile({
             {tx(authority)}
           </T>
         </Row>
-        <T size={11.5} weight={600} color={md3.onSurfaceVariant} style={styles.csMetaCounts}>
-          {tx('{{checks}} checks · {{docs}} docs', { checks: verifyCount, docs: docCount })}
+        <T size={11.5} weight={600} color={md3.onSurfaceVariant} style={styles.csMetaCounts} numberOfLines={2}>
+          {docSummaryLine ?? tx('{{checks}} checks · {{docs}} docs', { checks: verifyCount, docs: docCount })}
         </T>
       </View>
 
       {/* Active-voice pill actions */}
-      {isOn && confirmRemove ? (
+      {isOn && canRemove && confirmRemove ? (
         <View style={styles.csConfirm}>
           <T size={12.5} weight={500} color={md3.onSurface}>
             {tx('Remove this service? Its bookings and prices come back if you add it again.')}
@@ -250,7 +350,8 @@ const ServiceTile = memo(function ServiceTile({
             <M3Button small variant="outlined" title={tx('Keep')} onPress={() => setConfirmRemove(false)} style={styles.fill} />
             <M3Button
               small
-              title={tx('Yes, remove')}
+              disabled={busy}
+              title={busy ? tx('Removing...') : tx('Yes, remove')}
               onPress={() => {
                 setConfirmRemove(false);
                 handleToggle();
@@ -261,16 +362,30 @@ const ServiceTile = memo(function ServiceTile({
         </View>
       ) : isOn ? (
         <Row gap={8}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={tx('Remove')}
-            onPress={() => setConfirmRemove(true)}
-            style={({ pressed }) => [styles.csBtnRemove, pressed && styles.csPressed]}>
-            <X size={15} color={md3.onSurfaceVariant} strokeWidth={2.3} />
-            <T size={13.5} weight={600} color={md3.onSurface}>
-              {tx('Remove')}
-            </T>
-          </Pressable>
+          {canRemove ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={tx('Remove')}
+              disabled={busy}
+              onPress={() => setConfirmRemove(true)}
+              style={({ pressed }) => [styles.csBtnRemove, busy && styles.csDisabled, pressed && styles.csPressed]}>
+              <X size={15} color={md3.onSurfaceVariant} strokeWidth={2.3} />
+              <T size={13.5} weight={600} color={md3.onSurface}>
+                {busy ? tx('Updating...') : tx('Remove')}
+              </T>
+            </Pressable>
+          ) : onlineToggleLabel && onToggleOnline ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={onlineToggleLabel}
+              disabled={busy}
+              onPress={handleToggleOnline}
+              style={({ pressed }) => [styles.csBtnRemove, busy && styles.csDisabled, pressed && styles.csPressed]}>
+              <T size={13.5} weight={600} color={md3.onSurface}>
+                {busy ? tx('Updating...') : onlineToggleLabel}
+              </T>
+            </Pressable>
+          ) : null}
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={done ? tx('Edit details') : tx('Add details')}
@@ -297,11 +412,12 @@ const ServiceTile = memo(function ServiceTile({
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={tx('Add service')}
+          disabled={busy}
           onPress={handleToggle}
-          style={({ pressed }) => [styles.csBtnAdd, pressed && styles.csPressed]}>
+          style={({ pressed }) => [styles.csBtnAdd, busy && styles.csDisabled, pressed && styles.csPressed]}>
           <Plus size={16} color={md3.primary} strokeWidth={2.4} />
           <T size={13.5} weight={700} color={md3.primary}>
-            {tx('Add service')}
+            {busy ? tx('Adding...') : tx('Add service')}
           </T>
         </Pressable>
       )}
@@ -314,11 +430,6 @@ const serviceKeyExtractor = (id: CategoryId) => id;
 // ---------------------------------------------------------------- Choose services (All 17 SOW modules!)
 
 export function ChooseServices() {
-  const { state } = useStore();
-  return isMobileApiConfigured() && state.authToken ? <LiveCatalogSetup /> : <DemoChooseServices />;
-}
-
-function DemoChooseServices() {
   const { state, set } = useStore();
   const tx = useTx();
   const insets = useSafeAreaInsets();
@@ -326,17 +437,207 @@ function DemoChooseServices() {
   const winClass = useWindowClass();
   const desktop = useIsDesktop();
   const dark = isDark();
+  const isServer = isMobileApiConfigured() && !!state.authToken;
+  const token = state.authToken;
+
   const [tab, setTab] = useState(0);
   const [query, setQuery] = useState('');
-  const selected = state.selectedCategories ?? [];
+  const [orgId, setOrgId] = useState(state.organizationId ?? '');
+  const [branches, setBranches] = useState<OrgBranchItem[]>([]);
+  const [branchId, setBranchId] = useState(state.activeBranchId ?? '');
+  const [enrollments, setEnrollments] = useState<OrgEnrollmentItem[]>([]);
+  const [rulesByCat, setRulesByCat] = useState<Partial<Record<CategoryId, DynamicServiceDocDef[]>>>({});
+  const [serverDedupDocs, setServerDedupDocs] = useState<DynamicServiceDocDef[] | null>(null);
+  const [uploadedDocs, setUploadedDocs] = useState<OrgDocItem[]>([]);
+  const [busyCat, setBusyCat] = useState<CategoryId | null>(null);
+  const [liveError, setLiveError] = useState('');
+  const [liveLoaded, setLiveLoaded] = useState(!isServer);
+
+  const orgIdRef = useRef(state.organizationId ?? '');
+  const branchIdRef = useRef(state.activeBranchId ?? '');
+  orgIdRef.current = state.organizationId || orgId || orgIdRef.current;
+  if (branchId) branchIdRef.current = branchId;
+  else if (state.activeBranchId && !branchIdRef.current) branchIdRef.current = state.activeBranchId;
+
+  const syncStoreCategories = useCallback(
+    (nextIds: CategoryId[], resolvedOrgId?: string, resolvedBranchId?: string) => {
+      set(s => {
+        const sameList =
+          s.selectedCategories.length === nextIds.length &&
+          s.selectedCategories.every((x, i) => x === nextIds[i]);
+        const nextPrimary = s.category && nextIds.includes(s.category) ? s.category : nextIds[0];
+        const patch: Partial<typeof s> = {};
+        if (!sameList) patch.selectedCategories = nextIds;
+        if (nextPrimary !== s.category) patch.category = nextPrimary;
+        if (resolvedOrgId && resolvedOrgId !== s.organizationId) patch.organizationId = resolvedOrgId;
+        if (resolvedBranchId && resolvedBranchId !== s.activeBranchId) patch.activeBranchId = resolvedBranchId;
+        return Object.keys(patch).length ? patch : {};
+      });
+    },
+    [set],
+  );
+
+  const loadLive = useCallback(async () => {
+    if (!isServer || !token) return;
+    setLiveError('');
+    try {
+      let resolvedOrgId = orgIdRef.current;
+      if (!resolvedOrgId) {
+        const orgsRes = await fetchPartnerOrgsApi(token);
+        resolvedOrgId = orgsRes.items[0]?.id ?? '';
+        if (resolvedOrgId) {
+          orgIdRef.current = resolvedOrgId;
+          setOrgId(resolvedOrgId);
+        }
+      }
+      if (!resolvedOrgId) {
+        setLiveLoaded(true);
+        return;
+      }
+
+      const [brRes, enrRes, docsRes, allRulesRes] = await Promise.all([
+        fetchOrgBranchesApi(token, resolvedOrgId),
+        fetchOrgEnrollmentsApi(token, resolvedOrgId),
+        fetchOrgDocumentsApi(token, resolvedOrgId).catch(() => ({ items: [] as OrgDocItem[] })),
+        fetchServiceDocumentRulesApi().catch(() => ({ items: [], deduplicatedDocuments: [] })),
+      ]);
+
+      setBranches(brRes.items);
+      const currBranch = branchIdRef.current;
+      const chosenBranch =
+        (currBranch && brRes.items.some(b => b.id === currBranch) ? currBranch : undefined) ??
+        brRes.items[0]?.id ??
+        '';
+      if (chosenBranch) {
+        branchIdRef.current = chosenBranch;
+        setBranchId(chosenBranch);
+      }
+
+      setEnrollments([...enrRes.items]);
+      setUploadedDocs([...docsRes.items]);
+
+      const ruleMap: Partial<Record<CategoryId, DynamicServiceDocDef[]>> = {};
+      for (const item of allRulesRes.items) {
+        const fid = toFrontendCategoryId(item.category);
+        if (fid) ruleMap[fid] = item.documents;
+      }
+      setRulesByCat(ruleMap);
+
+      const enrolledIds = enrolledCategoryIds(enrRes.items);
+      syncStoreCategories(enrolledIds, resolvedOrgId, chosenBranch || undefined);
+
+      if (enrolledIds.length > 0) {
+        const backendCats = enrolledIds.map(toBackendCategory);
+        const dedupRes = await fetchServiceDocumentRulesApi(backendCats).catch(() => null);
+        if (dedupRes) {
+          setServerDedupDocs(
+            dedupRes.deduplicatedDocuments ?? mergeServiceRuleDocs(dedupRes.items),
+          );
+        }
+      } else {
+        setServerDedupDocs([]);
+      }
+    } catch (err) {
+      setLiveError(err instanceof Error ? err.message : tx('Could not load your services'));
+    } finally {
+      setLiveLoaded(true);
+    }
+  }, [isServer, token, syncStoreCategories, tx]);
+
+  useFocusEffect(
+    useCallback(() => {
+      void loadLive();
+    }, [loadLive]),
+  );
+
+  const branchEnrollments = useMemo(
+    () => (branchId ? enrollments.filter(e => e.branchId === branchId) : enrollments),
+    [enrollments, branchId],
+  );
+
+  const enrollmentByCat = useMemo(() => {
+    const map = new Map<CategoryId, OrgEnrollmentItem>();
+    for (const e of branchEnrollments) {
+      const fid = toFrontendCategoryId(e.category);
+      if (fid && !map.has(fid)) map.set(fid, e);
+    }
+    return map;
+  }, [branchEnrollments]);
+
+  const selected = useMemo(() => {
+    if (!isServer || !liveLoaded) return state.selectedCategories ?? [];
+    return Array.from(enrollmentByCat.keys());
+  }, [isServer, liveLoaded, state.selectedCategories, enrollmentByCat]);
+
   const details = state.serviceDetails ?? {};
   const showNav = state.verified && !!state.business && winClass !== 'compact';
   const wrapStyle = winClass !== 'compact' ? styles.csDeskWrap : styles.csFullW;
 
-  const verifiedCount = useMemo(
-    () => selected.filter(id => !!details[id]?.completed).length,
-    [selected, details],
+  // Deduplicated required documents computed dynamically from the selected services.
+  const activeRequiredDocs = useMemo(() => {
+    if (isServer) {
+      if (selected.length === 0) return [];
+      const fromRules = selected
+        .filter(id => rulesByCat[id])
+        .map(id => ({ category: toBackendCategory(id), documents: rulesByCat[id]! }));
+      const base = serverDedupDocs && serverDedupDocs.length > 0 && liveLoaded
+        ? serverDedupDocs
+        : mergeServiceRuleDocs(fromRules);
+      return base.map(def => {
+        const sub = findSubmittedDoc(def, uploadedDocs);
+        const meta = liveDocStatusMeta(sub?.reviewStatus, def.required);
+        return {
+          key: def.key,
+          label: def.label,
+          required: def.required,
+          requiresNumber: def.requiresNumber,
+          requiresExpiry: def.requiresExpiry,
+          description: def.description,
+          categories: (def.categories ?? []).map(categoryShortLabel),
+          statusLabel: meta.label,
+          statusTone: meta.tone,
+          submitted: !!sub,
+          approved: sub?.reviewStatus === 'approved',
+          rejected: sub?.reviewStatus === 'rejected' || sub?.reviewStatus === 'changes_requested',
+        };
+      });
+    }
+    return deduplicateLocalSpecs(selected).map(({ spec, categories: cats }) => {
+      const st = docStatusOf(spec, state.docs[spec.id], state.docReviews?.[spec.id]);
+      const meta = STATUS_META[st];
+      return {
+        key: spec.id,
+        label: spec.title,
+        required: true,
+        requiresNumber: false,
+        requiresExpiry: !!spec.expires,
+        description: '',
+        categories: cats.map(c => categories[c].shortTitle),
+        statusLabel: meta.label,
+        statusTone: meta.tone,
+        submitted: st === 'ok' || st === 'approved' || st === 'pending' || st === 'soon',
+        approved: st === 'ok' || st === 'approved',
+        rejected: st === 'rejected' || st === 'expired',
+      };
+    });
+  }, [isServer, selected, rulesByCat, serverDedupDocs, liveLoaded, uploadedDocs, state.docs, state.docReviews]);
+
+  const requiredDocsList = useMemo(
+    () => activeRequiredDocs.filter(d => d.required),
+    [activeRequiredDocs],
   );
+  const doneRequiredDocsCount = useMemo(
+    () => requiredDocsList.filter(d => d.submitted && !d.rejected).length,
+    [requiredDocsList],
+  );
+  const missingRequiredCount = Math.max(0, requiredDocsList.length - doneRequiredDocsCount);
+
+  const verifiedCount = useMemo(() => {
+    if (isServer) {
+      return selected.filter(id => enrollmentByCat.get(id)?.verificationStatus === 'approved').length;
+    }
+    return selected.filter(id => !!details[id]?.completed).length;
+  }, [isServer, selected, enrollmentByCat, details]);
   const pendingCount = selected.length - verifiedCount;
   const coreCount = useMemo(
     () => CATEGORY_IDS.filter(id => categories[id].release === 1).length,
@@ -369,8 +670,65 @@ function DemoChooseServices() {
   );
 
   const handleToggle = useCallback(
-    (id: CategoryId) => set(s => toggleSelectedCategory(s, id)),
-    [set],
+    async (id: CategoryId) => {
+      if (!isServer) {
+        set(s => toggleSelectedCategory(s, id));
+        return;
+      }
+      const activeOrg = orgId || state.organizationId || '';
+      if (!token || !activeOrg || !branchId) {
+        setLiveError(tx('Create a branch first before adding services.'));
+        return;
+      }
+      const existing = enrollmentByCat.get(id);
+      setBusyCat(id);
+      setLiveError('');
+      try {
+        if (existing) {
+          await deleteEnrollmentApi(token, activeOrg, existing.id);
+          notify(tx('{{service}} removed', { service: tx(categories[id].shortTitle) }));
+        } else {
+          const created = await createEnrollmentApi(token, activeOrg, { branchId, category: id });
+          const reqCount = created.requiredDocuments?.length ?? rulesByCat[id]?.filter(d => d.required).length ?? 0;
+          notify(
+            reqCount > 0
+              ? tx('{{service}} added · {{n}} docs required', { service: tx(categories[id].shortTitle), n: reqCount })
+              : tx('{{service}} added', { service: tx(categories[id].shortTitle) }),
+          );
+        }
+        setServerDedupDocs(null);
+        await loadLive();
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : tx('Could not update service');
+        setLiveError(msg);
+        notify(msg);
+      } finally {
+        setBusyCat(null);
+      }
+    },
+    [isServer, set, orgId, state.organizationId, token, branchId, enrollmentByCat, rulesByCat, loadLive, tx],
+  );
+
+  const handleToggleOnline = useCallback(
+    async (id: CategoryId) => {
+      const activeOrg = orgId || state.organizationId || '';
+      const existing = enrollmentByCat.get(id);
+      if (!isServer || !token || !activeOrg || !existing) return;
+      setBusyCat(id);
+      setLiveError('');
+      try {
+        await updateEnrollmentApi(token, activeOrg, existing.id, { online: !existing.online });
+        notify(existing.online ? tx('Service switched offline') : tx('Service is now live'));
+        await loadLive();
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : tx('Could not update status');
+        setLiveError(msg);
+        notify(msg);
+      } finally {
+        setBusyCat(null);
+      }
+    },
+    [isServer, token, orgId, state.organizationId, enrollmentByCat, loadLive, tx],
   );
 
   const handleSetup = useCallback(
@@ -384,6 +742,33 @@ function DemoChooseServices() {
   const renderItem = useCallback(
     ({ item: id }: ListRenderItemInfo<CategoryId>) => {
       const cat = categories[id];
+      const enr = enrollmentByCat.get(id);
+      const isOn = selected.includes(id);
+      const rules = rulesByCat[id];
+      const reqRules = rules ? rules.filter(d => d.required) : null;
+      let docSummaryLine: string | undefined;
+      if (isServer && reqRules) {
+        if (isOn) {
+          const uploadedCount = reqRules.filter(d => !!findSubmittedDoc(d, uploadedDocs)).length;
+          docSummaryLine = reqRules.length
+            ? tx('{{done}}/{{total}} required docs uploaded', { done: uploadedCount, total: reqRules.length })
+            : rules && rules.length > 0
+            ? tx('{{n}} optional docs available', { n: rules.length })
+            : tx('No required docs');
+        } else {
+          const preview = reqRules.slice(0, 2).map(d => d.label).join(', ');
+          docSummaryLine = reqRules.length
+            ? preview
+              ? tx('{{n}} required docs · {{preview}}', { n: reqRules.length, preview })
+              : tx('{{n}} required docs', { n: reqRules.length })
+            : rules && rules.length > 0
+            ? tx('{{n}} optional docs', { n: rules.length })
+            : undefined;
+        }
+      }
+      const enrMeta = isServer && enr ? enrollmentStatusMeta(enr.verificationStatus, enr.online) : undefined;
+      const done = isServer ? enr?.verificationStatus === 'approved' : !!details[id]?.completed;
+
       return (
         <ServiceTile
           id={id}
@@ -391,57 +776,185 @@ function DemoChooseServices() {
           blurb={cat.blurb}
           authority={cat.verification.authority}
           verifyCount={cat.verification.fields.length}
-          docCount={cat.docs.length}
+          docCount={reqRules ? reqRules.length : cat.docs.length}
+          docSummaryLine={docSummaryLine}
+          statusLabel={enrMeta?.label}
+          statusTone={enrMeta?.tone}
+          canRemove={!isServer || enr?.verificationStatus !== 'approved'}
+          onlineToggleLabel={isServer && enr?.verificationStatus === 'approved' ? (enr.online ? tx('Go offline') : tx('Go online')) : undefined}
+          busy={busyCat === id}
           image={cat.image}
           release={cat.release}
-          isOn={selected.includes(id)}
-          done={!!details[id]?.completed}
+          isOn={isOn}
+          done={done}
           desktop={desktop}
           onToggle={handleToggle}
+          onToggleOnline={isServer ? handleToggleOnline : undefined}
           onSetup={handleSetup}
         />
       );
     },
-    [selected, details, desktop, handleToggle, handleSetup],
+    [selected, details, desktop, isServer, enrollmentByCat, rulesByCat, uploadedDocs, busyCat, handleToggle, handleToggleOnline, handleSetup, tx],
   );
 
   const progressPct = selected.length ? Math.round((verifiedCount / selected.length) * 100) : 0;
 
   const listHeader = useMemo(
     () => (
-      <View style={styles.csHeroBanner}>
-        <View style={styles.csHeroArcLg} />
-        <View style={styles.csHeroArcSm} />
-        <Row gap={12} style={styles.csHeroRow}>
-          <View style={styles.fill}>
-            <T size={17} weight={700} color={colors.white}>
-              {selected.length === 0 ? tx('Pick your services') : tx('Your service setup')}
-            </T>
-            <T size={12.5} color={colors.onDeep} style={styles.csHeroSub}>
-              {selected.length === 0
-                ? tx('Add the services you offer to start receiving bookings.')
-                : pendingCount > 0
-                ? tx('{{done}} verified, {{pending}} need details', { done: verifiedCount, pending: pendingCount })
-                : tx('All selected services are verified and ready')}
-            </T>
-          </View>
-          <View style={styles.csHeroCountBox}>
-            <T size={19} weight={700} color={colors.white} style={styles.csTabular}>
-              {`${selected.length}/${CATEGORY_IDS.length}`}
-            </T>
-            <T size={10} weight={600} color={colors.onDeep}>
-              {tx('Active')}
-            </T>
-          </View>
-        </Row>
-        {selected.length > 0 ? (
-          <View style={styles.csHeroTrack}>
-            <View style={[styles.csHeroFill, { width: `${Math.max(8, progressPct)}%` }]} />
+      <View style={styles.csHeaderStack}>
+        {liveError ? <Note tone="bad" text={liveError} /> : null}
+        {isServer && liveLoaded && orgId && branches.length === 0 ? (
+          <Note
+            tone="warn"
+            text={tx('Create a branch before enrolling in services.')}
+            action={tx('Add branch')}
+            onAction={() => router.push('/branches')}
+          />
+        ) : null}
+        {isServer && branches.length > 1 ? (
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.csBranchRow}>
+            {branches.map(b => (
+              <Chip
+                key={b.id}
+                title={b.name}
+                selected={branchId === b.id}
+                onPress={() => setBranchId(b.id)}
+              />
+            ))}
+          </ScrollView>
+        ) : null}
+
+        <View style={styles.csHeroBanner}>
+          <View style={styles.csHeroArcLg} />
+          <View style={styles.csHeroArcSm} />
+          <Row gap={12} style={styles.csHeroRow}>
+            <View style={styles.fill}>
+              <T size={17} weight={700} color={colors.white}>
+                {selected.length === 0 ? tx('Pick your services') : tx('Your service setup')}
+              </T>
+              <T size={12.5} color={colors.onDeep} style={styles.csHeroSub}>
+                {selected.length === 0
+                  ? tx('Add one or more services — required documents update automatically.')
+                  : isServer
+                  ? missingRequiredCount > 0
+                    ? tx('{{n}} required docs needed across your selected services', { n: missingRequiredCount })
+                    : tx('All required documents submitted for your services')
+                  : pendingCount > 0
+                  ? tx('{{done}} verified, {{pending}} need details', { done: verifiedCount, pending: pendingCount })
+                  : tx('All selected services are verified and ready')}
+              </T>
+            </View>
+            <View style={styles.csHeroCountBox}>
+              <T size={19} weight={700} color={colors.white} style={styles.csTabular}>
+                {`${selected.length}/${CATEGORY_IDS.length}`}
+              </T>
+              <T size={10} weight={600} color={colors.onDeep}>
+                {tx('Active')}
+              </T>
+            </View>
+          </Row>
+          {selected.length > 0 ? (
+            <View style={styles.csHeroTrack}>
+              <View style={[styles.csHeroFill, { width: `${Math.max(8, progressPct)}%` }]} />
+            </View>
+          ) : null}
+        </View>
+
+        {selected.length > 0 && activeRequiredDocs.length > 0 ? (
+          <View style={[styles.csReqCard, dark && styles.csCardDark]}>
+            <Row gap={10}>
+              <View style={styles.csReqIconBox}>
+                <ShieldCheck size={18} color={md3.primary} strokeWidth={2.2} />
+              </View>
+              <View style={styles.fill}>
+                <T size={15} weight={700} color={md3.onSurface} accessibilityRole="header">
+                  {tx('Required documents')}
+                </T>
+                <T size={12} color={md3.onSurfaceVariant}>
+                  {tx('Based on your {{n}} selected service(s). Shared documents are uploaded once.', { n: selected.length })}
+                </T>
+              </View>
+              <Tag
+                tone={missingRequiredCount === 0 ? 'ok' : 'warn'}
+                text={`${doneRequiredDocsCount}/${requiredDocsList.length}`}
+              />
+            </Row>
+
+            <View style={styles.csReqList}>
+              {activeRequiredDocs.map((doc, idx) => (
+                <View key={doc.key} style={[styles.csReqRow, idx > 0 && styles.priceRowBorder]}>
+                  <View style={styles.fill}>
+                    <Row gap={6} style={styles.wrapRow}>
+                      <T size={13} weight={600} color={md3.onSurface}>
+                        {tx(doc.label)}
+                      </T>
+                      <View style={doc.required ? styles.miniReqPill : styles.miniOptPill}>
+                        <T
+                          size={9.5}
+                          weight={700}
+                          color={doc.required ? md3.primary : md3.onSurfaceVariant}
+                          maxFontSizeMultiplier={1.1}>
+                          {doc.required ? tx('Required') : tx('Optional')}
+                        </T>
+                      </View>
+                    </Row>
+                    {doc.categories.length > 0 ? (
+                      <T size={11.5} color={md3.onSurfaceVariant} numberOfLines={1}>
+                        {doc.categories.length > 1
+                          ? tx('Shared: {{cats}}', { cats: doc.categories.map(c => tx(c)).join(', ') })
+                          : tx('For: {{cat}}', { cat: tx(doc.categories[0]!) })}
+                      </T>
+                    ) : null}
+                    {doc.requiresNumber || doc.requiresExpiry || doc.description ? (
+                      <T size={11} color={md3.onSurfaceVariant}>
+                        {[
+                          doc.requiresNumber ? tx('Doc number') : '',
+                          doc.requiresExpiry ? tx('Expiry date') : '',
+                          doc.description ? tx(doc.description) : '',
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </T>
+                    ) : null}
+                  </View>
+                  <Tag tone={doc.statusTone} text={tx(doc.statusLabel)} />
+                </View>
+              ))}
+            </View>
+
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => router.push('/compliance')}
+              style={({ pressed }) => [styles.csBtnPrimary, pressed && styles.csPressed]}>
+              <Upload size={15} color={md3.onPrimary} strokeWidth={2.2} />
+              <T size={13.5} weight={700} color={md3.onPrimary}>
+                {missingRequiredCount > 0
+                  ? tx('Upload required documents')
+                  : tx('Manage documents')}
+              </T>
+            </Pressable>
           </View>
         ) : null}
       </View>
     ),
-    [selected.length, verifiedCount, pendingCount, progressPct, tx],
+    [
+      liveError,
+      isServer,
+      liveLoaded,
+      orgId,
+      branches,
+      branchId,
+      selected.length,
+      verifiedCount,
+      pendingCount,
+      progressPct,
+      activeRequiredDocs,
+      doneRequiredDocsCount,
+      requiredDocsList.length,
+      missingRequiredCount,
+      dark,
+      tx,
+    ],
   );
 
   const listEmpty = useMemo(
@@ -609,6 +1122,10 @@ function DemoChooseServices() {
             <T size={12} color={md3.onSurfaceVariant} numberOfLines={1}>
               {selected.length === 0
                 ? tx('Pick at least one to continue')
+                : isServer
+                ? missingRequiredCount > 0
+                  ? tx('{{n}} required docs needed', { n: missingRequiredCount })
+                  : tx('Required documents submitted')
                 : pendingCount > 0
                 ? tx('{{n}} need verification details', { n: pendingCount })
                 : tx('Ready on your dashboard')}
@@ -741,6 +1258,32 @@ export function ServiceSetup() {
     return map;
   });
 
+  const isServer = isMobileApiConfigured() && !!state.authToken;
+  const [serverRuleDocs, setServerRuleDocs] = useState<DynamicServiceDocDef[] | null>(null);
+  const [serverUploadedDocs, setServerUploadedDocs] = useState<OrgDocItem[]>([]);
+
+  const loadServerSetupDocs = useCallback(async () => {
+    if (!isServer || !cat || !state.authToken) return;
+    try {
+      const [rulesRes, docsRes] = await Promise.all([
+        fetchServiceDocumentRulesApi([toBackendCategory(cat.id)]),
+        state.organizationId
+          ? fetchOrgDocumentsApi(state.authToken, state.organizationId).catch(() => ({ items: [] as OrgDocItem[] }))
+          : Promise.resolve({ items: [] as OrgDocItem[] }),
+      ]);
+      setServerRuleDocs(rulesRes.items[0]?.documents ?? null);
+      setServerUploadedDocs(docsRes.items);
+    } catch {
+      // Keep previously loaded rules/docs on transient network errors.
+    }
+  }, [isServer, cat?.id, state.authToken, state.organizationId]);
+
+  useFocusEffect(
+    useCallback(() => {
+      void loadServerSetupDocs();
+    }, [loadServerSetupDocs]),
+  );
+
   if (!cat || !cfg) {
     return (
       <PartnerScreen title={tx('Service not found')}>
@@ -837,7 +1380,7 @@ export function ServiceSetup() {
               },
             }
           : {}),
-        approved: true,
+        ...(!isServer ? { approved: true } : {}),
         commonKyc: { ...(s.commonKyc ?? {}), ...cleanCommon },
         serviceOnboarding: {
           ...(s.serviceOnboarding ?? {}),
@@ -873,6 +1416,12 @@ export function ServiceSetup() {
       notify(tx('Enter a price above ₹0 for {{name}}', { name: tx(noPrice.title) }));
       return;
     }
+    if (isServer && state.authToken && state.organizationId && state.activeBranchId) {
+      void createEnrollmentApi(state.authToken, state.organizationId, {
+        branchId: state.activeBranchId,
+        category: cat.id,
+      }).catch(() => {});
+    }
     persistOnboarding('SUBMITTED', true);
     notify(tx('{{service}} details saved', { service: tx(cat.title) }));
     router.replace('/today');
@@ -890,7 +1439,14 @@ export function ServiceSetup() {
     if (f.kind === 'boolean') return val === true;
     return typeof val === 'string' && val.trim().length > 0;
   }).length;
-  const docComp = complianceSummary(cat.docs, state.docs);
+  const docComp =
+    isServer && serverRuleDocs
+      ? (() => {
+          const reqRules = serverRuleDocs.filter(d => d.required);
+          const valid = reqRules.filter(d => Boolean(findSubmittedDoc(d, serverUploadedDocs) || state.docs[d.key]?.uri)).length;
+          return { valid, total: reqRules.length };
+        })()
+      : complianceSummary(cat.docs, state.docs);
 
   const totalUnits = baselineReqFields.length + totalVerifyCount + Math.max(1, reqTotal) + docComp.total;
   const doneUnits = baselineReqDone + enteredVerifyCount + (reqTotal ? reqDone : 1) + docComp.valid;
@@ -1234,7 +1790,7 @@ export function ServiceSetup() {
                     {tx('{{valid}} of {{total}} uploaded · {{n}} rules active', {
                       valid: docComp.valid,
                       total: docComp.total,
-                      n: activeConfigDocs.length,
+                      n: isServer && serverRuleDocs ? serverRuleDocs.length : activeConfigDocs.length,
                     })}
                   </T>
                 </View>
@@ -1303,69 +1859,199 @@ export function ServiceSetup() {
                 </View>
               ) : null}
 
-              {/* Dynamic config-driven document checklist showing Auto-fetched vs Service-specific */}
+              {/* Dynamic document checklist showing server rules in live mode or config rules in demo mode */}
               <View style={styles.docChecklistBox}>
-                {activeConfigDocs.map((d, idx) => {
-                  const fetchedKind = docAutoFetchKind(d, state.docs, commonKyc);
-                  return (
-                    <View key={`${d.id}-${idx}`} style={[styles.docChecklistRow, idx > 0 && styles.priceRowBorder]}>
-                      <View style={styles.fill}>
-                        <Row gap={6} style={styles.wrapRow}>
-                          <T size={13} weight={600} color={md3.onSurface}>
-                            {tx(d.title)}
+                {isServer && serverRuleDocs ? (
+                  serverRuleDocs.map((d, idx) => {
+                    const sub = findSubmittedDoc(d, serverUploadedDocs);
+                    const meta = liveDocStatusMeta(sub?.reviewStatus, d.required);
+                    return (
+                      <View key={`${d.key}-${idx}`} style={[styles.docChecklistRow, idx > 0 && styles.priceRowBorder]}>
+                        <View style={styles.fill}>
+                          <Row gap={6} style={styles.wrapRow}>
+                            <T size={13} weight={600} color={md3.onSurface}>
+                              {tx(d.label)}
+                            </T>
+                            {d.required ? (
+                              <View style={styles.miniReqPill}>
+                                <T size={9.5} weight={700} color={md3.primary} maxFontSizeMultiplier={1.1}>
+                                  {tx('Required')}
+                                </T>
+                              </View>
+                            ) : (
+                              <View style={styles.miniOptPill}>
+                                <T size={9.5} weight={600} color={md3.onSurfaceVariant} maxFontSizeMultiplier={1.1}>
+                                  {tx('Optional')}
+                                </T>
+                              </View>
+                            )}
+                          </Row>
+                          <T size={11.5} color={md3.onSurfaceVariant}>
+                            {[
+                              d.requiresNumber ? tx('Doc number') : '',
+                              d.requiresExpiry ? tx('Expiry tracked') : '',
+                              d.description ? tx(d.description) : '',
+                            ]
+                              .filter(Boolean)
+                              .join(' · ') || tx('Upload scan or photo')}
                           </T>
-                          {d.required ? (
-                            <View style={styles.miniReqPill}>
-                              <T size={9.5} weight={700} color={md3.primary} maxFontSizeMultiplier={1.1}>
-                                {tx('Required')}
-                              </T>
-                            </View>
-                          ) : (
-                            <View style={styles.miniOptPill}>
-                              <T size={9.5} weight={600} color={md3.onSurfaceVariant} maxFontSizeMultiplier={1.1}>
-                                {tx('Optional')}
-                              </T>
-                            </View>
-                          )}
-                        </Row>
-                        <T size={11.5} color={md3.onSurfaceVariant}>
-                          {`${formatMimeLabel(d.acceptedMime)}${d.expires ? ` · ${tx('Expiry tracked')}` : ''}${d.note ? ` · ${tx(d.note)}` : ''}`}
-                        </T>
+                        </View>
+                        <Tag tone={meta.tone} text={tx(meta.label)} />
                       </View>
-                      {fetchedKind ? (
-                        <View style={styles.autoPill}>
-                          <Check size={10} color={dark ? '#63D193' : '#0A7A43'} strokeWidth={3} />
-                          <T size={10} weight={700} color={dark ? '#63D193' : '#0A7A43'} maxFontSizeMultiplier={1.1}>
-                            {fetchedKind === 'file' ? tx('Auto-fetched') : tx('ID ready')}
+                    );
+                  })
+                ) : (
+                  activeConfigDocs.map((d, idx) => {
+                    const fetchedKind = docAutoFetchKind(d, state.docs, commonKyc);
+                    return (
+                      <View key={`${d.id}-${idx}`} style={[styles.docChecklistRow, idx > 0 && styles.priceRowBorder]}>
+                        <View style={styles.fill}>
+                          <Row gap={6} style={styles.wrapRow}>
+                            <T size={13} weight={600} color={md3.onSurface}>
+                              {tx(d.title)}
+                            </T>
+                            {d.required ? (
+                              <View style={styles.miniReqPill}>
+                                <T size={9.5} weight={700} color={md3.primary} maxFontSizeMultiplier={1.1}>
+                                  {tx('Required')}
+                                </T>
+                              </View>
+                            ) : (
+                              <View style={styles.miniOptPill}>
+                                <T size={9.5} weight={600} color={md3.onSurfaceVariant} maxFontSizeMultiplier={1.1}>
+                                  {tx('Optional')}
+                                </T>
+                              </View>
+                            )}
+                          </Row>
+                          <T size={11.5} color={md3.onSurfaceVariant}>
+                            {`${formatMimeLabel(d.acceptedMime)}${d.expires ? ` · ${tx('Expiry tracked')}` : ''}${d.note ? ` · ${tx(d.note)}` : ''}`}
                           </T>
                         </View>
-                      ) : d.sharedKey ? (
-                        <View style={styles.sharedLaterPill}>
-                          <T size={10} weight={600} color={md3.primary} maxFontSizeMultiplier={1.1}>
-                            {tx('Shared')}
-                          </T>
-                        </View>
-                      ) : (
-                        <View style={styles.miniOptPill}>
-                          <T size={10} weight={600} color={md3.onSurfaceVariant} maxFontSizeMultiplier={1.1}>
-                            {tx('Upload')}
-                          </T>
-                        </View>
-                      )}
-                    </View>
-                  );
-                })}
+                        {fetchedKind ? (
+                          <View style={styles.autoPill}>
+                            <Check size={10} color={dark ? '#63D193' : '#0A7A43'} strokeWidth={3} />
+                            <T size={10} weight={700} color={dark ? '#63D193' : '#0A7A43'} maxFontSizeMultiplier={1.1}>
+                              {fetchedKind === 'file' ? tx('Auto-fetched') : tx('ID ready')}
+                            </T>
+                          </View>
+                        ) : d.sharedKey ? (
+                          <View style={styles.sharedLaterPill}>
+                            <T size={10} weight={600} color={md3.primary} maxFontSizeMultiplier={1.1}>
+                              {tx('Shared')}
+                            </T>
+                          </View>
+                        ) : (
+                          <View style={styles.miniOptPill}>
+                            <T size={10} weight={600} color={md3.onSurfaceVariant} maxFontSizeMultiplier={1.1}>
+                              {tx('Upload')}
+                            </T>
+                          </View>
+                        )}
+                      </View>
+                    );
+                  })
+                )}
               </View>
 
-              <Note text={tx('Uploads are optional in demo mode')} />
+              {isServer ? (
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => router.push('/compliance')}
+                  style={({ pressed }) => [styles.csBtnPrimary, pressed && styles.csPressed]}>
+                  <Upload size={15} color={md3.onPrimary} strokeWidth={2.2} />
+                  <T size={13.5} weight={700} color={md3.onPrimary}>
+                    {tx('Upload & manage documents')}
+                  </T>
+                </Pressable>
+              ) : (
+                <Note text={tx('Uploads are optional in demo mode')} />
+              )}
             </M3Card>
 
             <View style={styles.docsCardList}>
               <DocumentsList
-                specs={cat.docs}
-                docs={state.docs}
-                reviews={state.docReviews}
-                onChange={(docId, doc) => set(s => ({ docs: { ...s.docs, [docId]: doc } }))}
+                specs={
+                  isServer && serverRuleDocs
+                    ? serverRuleDocs.map(d => ({
+                        id: d.key,
+                        title: d.label,
+                        expires: d.requiresExpiry,
+                        required: d.required,
+                        requiresNumber: d.requiresNumber,
+                        description: d.description,
+                        submitted: Boolean(findSubmittedDoc(d, serverUploadedDocs)),
+                      }))
+                    : cat.docs
+                }
+                docs={
+                  isServer && serverRuleDocs
+                    ? Object.fromEntries(
+                        serverRuleDocs.map(d => {
+                          const sub = findSubmittedDoc(d, serverUploadedDocs);
+                          const local = state.docs[d.key];
+                          return [
+                            d.key,
+                            {
+                              uri:
+                                local?.uri ??
+                                (sub?.attachmentId
+                                  ? `${getMobileApiBase()}/api/v1/attachments/${sub.attachmentId}/download`
+                                  : undefined),
+                              expires: sub?.expiryDate ?? local?.expires,
+                            },
+                          ];
+                        }),
+                      )
+                    : state.docs
+                }
+                reviews={
+                  isServer && serverRuleDocs
+                    ? {
+                        ...state.docReviews,
+                        ...Object.fromEntries(
+                          serverRuleDocs.flatMap(d => {
+                            const sub = findSubmittedDoc(d, serverUploadedDocs);
+                            if (!sub) return [];
+                            const status: 'pending' | 'approved' | 'rejected' =
+                              sub.reviewStatus === 'approved'
+                                ? 'approved'
+                                : sub.reviewStatus === 'rejected' || sub.reviewStatus === 'changes_requested'
+                                ? 'rejected'
+                                : 'pending';
+                            return [[d.key, { status, reason: sub.reviewNotes || undefined }]];
+                          }),
+                        ),
+                      }
+                    : state.docReviews
+                }
+                onChange={(docId, doc) => {
+                  set(s => ({ docs: { ...s.docs, [docId]: doc } }));
+                }}
+                onServerSubmit={
+                  isServer
+                    ? async (docId, payload) => {
+                        if (!state.authToken || !state.organizationId) {
+                          throw new Error(tx('Create your business organization first.'));
+                        }
+                        await submitServerProviderDoc(state.authToken, state.organizationId, docId, payload);
+                        if (payload.attachment?.uri || payload.expiryDate) {
+                          set(s => ({
+                            docs: {
+                              ...s.docs,
+                              [docId]: {
+                                ...(s.docs[docId] ?? {}),
+                                ...(payload.attachment?.uri ? { uri: payload.attachment.uri } : {}),
+                                ...(payload.expiryDate ? { expires: payload.expiryDate } : {}),
+                              },
+                            },
+                          }));
+                        }
+                        notify(tx('Submitted for verification'));
+                        await loadServerSetupDocs();
+                      }
+                    : undefined
+                }
               />
             </View>
           </View>
@@ -1862,6 +2548,66 @@ const styles = themed(() => ({
     paddingBottom: md3Space.lg,
     gap: md3Space.sm + 2,
     flexGrow: 1,
+  },
+  csHeaderStack: { gap: md3Space.sm + 2 },
+  csBranchRow: { gap: 8, paddingBottom: 2 },
+  csReqCard: {
+    backgroundColor: md3.surfaceContainerLowest,
+    borderRadius: md3Shape.largeIncreased,
+    borderCurve: 'continuous',
+    padding: md3Space.md,
+    gap: md3Space.sm,
+    borderWidth: 1,
+    borderColor: md3.outlineVariant,
+  },
+  csReqIconBox: {
+    width: 36,
+    height: 36,
+    borderRadius: md3Shape.medium,
+    backgroundColor: md3.primaryContainer,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  csReqList: {
+    borderRadius: md3Shape.medium,
+    backgroundColor: md3.surface,
+    borderWidth: 1,
+    borderColor: md3.outlineVariant,
+    paddingHorizontal: md3Space.sm + 2,
+  },
+  csReqRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: md3Space.sm,
+    paddingVertical: md3Space.xs + 4,
+  },
+  csDisabled: { opacity: 0.55 },
+  csStatusBad: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: md3Shape.full,
+    backgroundColor: colors.redTint,
+  },
+  csStatusInfo: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: md3Shape.full,
+    backgroundColor: md3.primaryContainer,
+  },
+  csStatusPlain: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: md3Shape.full,
+    backgroundColor: md3.surfaceContainer,
   },
   csHeroBanner: {
     backgroundColor: hh24Brand.trustBlue,

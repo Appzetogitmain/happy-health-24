@@ -2,7 +2,7 @@ import { docState, isoDay, type Doc, type DocSpec } from '@core/rules';
 import { categories, type Category, type CategoryId, type Person, type Vehicle } from '../../categories/registry';
 import { PHOTOS_REQUIRED, type DocReview } from '../../lib/store';
 
-export type ComplianceStatus = 'expired' | 'rejected' | 'soon' | 'pending' | 'missing' | 'approved' | 'ok';
+export type ComplianceStatus = 'expired' | 'rejected' | 'soon' | 'pending' | 'missing' | 'optional' | 'approved' | 'ok';
 export type ComplianceFilterId = 'all' | 'action' | 'expiring' | 'expired' | 'valid';
 
 export const SHARED_DOC_IDS = new Set(['pan']);
@@ -57,19 +57,21 @@ export const STATUS_PRIORITY: Record<ComplianceStatus, number> = {
   soon: 2,
   missing: 3,
   pending: 4,
-  ok: 5,
-  approved: 6,
+  optional: 5,
+  ok: 6,
+  approved: 7,
 };
 
 export const STATUS_META: Record<
   ComplianceStatus,
-  { label: string; tone: 'bad' | 'warn' | 'info' | 'ok'; actionNeeded: boolean }
+  { label: string; tone: 'bad' | 'warn' | 'info' | 'ok' | 'plain'; actionNeeded: boolean }
 > = {
   expired: { label: 'Expired', tone: 'bad', actionNeeded: true },
   rejected: { label: 'Rejected', tone: 'bad', actionNeeded: true },
   soon: { label: 'Expiring soon', tone: 'warn', actionNeeded: true },
   missing: { label: 'Needed', tone: 'warn', actionNeeded: true },
   pending: { label: 'Under review', tone: 'info', actionNeeded: false },
+  optional: { label: 'Optional', tone: 'plain', actionNeeded: false },
   approved: { label: 'Approved', tone: 'ok', actionNeeded: false },
   ok: { label: 'Valid', tone: 'ok', actionNeeded: false },
 };
@@ -82,6 +84,17 @@ export type EvaluatedDoc = {
   daysLeft: number | null;
   shared: boolean;
   autoCheck: boolean;
+  requiresNumber?: boolean;
+  required?: boolean;
+  description?: string;
+  documentNumber?: string;
+};
+
+export type RuleSpecOverride = DocSpec & {
+  shared?: boolean;
+  requiresNumber?: boolean;
+  required?: boolean;
+  description?: string;
 };
 
 export function evaluateCategoryDocs(
@@ -89,12 +102,20 @@ export function evaluateCategoryDocs(
   docs: Record<string, Doc>,
   reviews: Record<string, DocReview> = {},
   today = isoDay(),
+  specsOverride?: ReadonlyArray<RuleSpecOverride>,
+  submittedNoFileIds?: ReadonlySet<string>,
 ) {
   const cat = categories[catId];
-  const items: EvaluatedDoc[] = cat.docs.map(spec => {
+  const specList: ReadonlyArray<RuleSpecOverride> = specsOverride ?? cat.docs;
+  const items: EvaluatedDoc[] = specList.map(spec => {
     const doc = docs[spec.id];
     const review = reviews[spec.id];
-    const status = docStatusOf(spec, doc, review, today);
+    let status = docStatusOf(spec, doc, review, today);
+    if (status === 'missing' && submittedNoFileIds?.has(spec.id) && review) {
+      status = review.status === 'approved' ? 'approved' : review.status === 'rejected' ? 'rejected' : 'pending';
+    } else if (status === 'missing' && spec.required === false) {
+      status = 'optional';
+    }
     const daysLeft = doc?.expires ? daysUntilExpiry(doc.expires, today) : null;
     return {
       spec,
@@ -102,8 +123,11 @@ export function evaluateCategoryDocs(
       review,
       status,
       daysLeft,
-      shared: isSharedDoc(spec.id),
+      shared: spec.shared ?? isSharedDoc(spec.id),
       autoCheck: isAutoCheckedDoc(spec.id),
+      requiresNumber: spec.requiresNumber,
+      required: spec.required,
+      description: spec.description,
     };
   });
 
@@ -144,7 +168,7 @@ export function filterComplianceDocs(items: EvaluatedDoc[], filter: ComplianceFi
     case 'expired':
       return items.filter(i => i.status === 'expired' || i.status === 'rejected');
     case 'valid':
-      return items.filter(i => i.status === 'ok' || i.status === 'approved' || i.status === 'pending');
+      return items.filter(i => i.status === 'ok' || i.status === 'approved' || i.status === 'pending' || i.status === 'optional');
     default:
       return items;
   }
@@ -155,11 +179,13 @@ export function overallCompliance(
   docs: Record<string, Doc>,
   reviews: Record<string, DocReview> = {},
   today = isoDay(),
+  specsByCat?: Partial<Record<CategoryId, ReadonlyArray<RuleSpecOverride>>>,
+  submittedNoFileIds?: ReadonlySet<string>,
 ) {
   const uniqueIds = Array.from(new Set(serviceIds));
   const perService = uniqueIds.map(id => ({
     id,
-    ...evaluateCategoryDocs(id, docs, reviews, today),
+    ...evaluateCategoryDocs(id, docs, reviews, today, specsByCat?.[id], submittedNoFileIds),
   }));
   const clearCount = perService.filter(s => s.dotTone === 'ok').length;
   const blockerCount = perService.filter(s => s.hasBlocker).length;

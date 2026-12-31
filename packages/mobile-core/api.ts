@@ -672,11 +672,18 @@ export function createOrgBranchApi(
 export function createEnrollmentApi(
   token: string,
   orgId: string,
-  payload: { branchId: string; category: 'doctor' | 'pharmacy' | 'laboratory' | 'ambulance'; licenceExpiryDate?: string },
+  payload: { branchId: string; category: string; licenceExpiryDate?: string },
 ) {
-  return mobileApiFetch<{ id: string; category: string; verificationStatus: string }>(
+  return mobileApiFetch<{ id: string; category: string; verificationStatus: string; requiredDocuments?: string[] }>(
     `/api/v1/providers/orgs/${orgId}/branches/${payload.branchId}/enrollments`,
     { method: 'POST', token, body: JSON.stringify({ category: payload.category }) },
+  );
+}
+
+export function deleteEnrollmentApi(token: string, orgId: string, enrollmentId: string) {
+  return mobileApiFetch<{ deleted: boolean; id: string }>(
+    `/api/v1/providers/orgs/${orgId}/enrollments/${enrollmentId}`,
+    { method: 'DELETE', token },
   );
 }
 

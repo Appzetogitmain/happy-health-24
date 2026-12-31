@@ -3,6 +3,38 @@ import { z } from 'zod';
 export const INITIAL_CATEGORIES = ['doctor', 'pharmacy', 'laboratory', 'ambulance'] as const;
 export type InitialCategory = (typeof INITIAL_CATEGORIES)[number];
 
+export const ALL_SERVICE_CATEGORIES = [
+  'doctor',
+  'pharmacy',
+  'laboratory',
+  'ambulance',
+  'wholesale',
+  'radiology',
+  'blood',
+  'ivf',
+  'oxygen',
+  'nursing',
+  'rehab',
+  'hospital',
+  'mediclaim',
+  'equipment',
+  'hearse',
+  'therapies',
+  'other',
+] as const;
+export type ServiceCategory = (typeof ALL_SERVICE_CATEGORIES)[number];
+
+const CATEGORY_ALIASES: Record<string, ServiceCategory> = {
+  wholesale_pharmacy: 'wholesale',
+  blood_bank: 'blood',
+};
+
+export function normalizeServiceCategory(raw: string): ServiceCategory | null {
+  const key = raw.trim().toLowerCase();
+  const mapped = CATEGORY_ALIASES[key] ?? key;
+  return (ALL_SERVICE_CATEGORIES as readonly string[]).includes(mapped) ? (mapped as ServiceCategory) : null;
+}
+
 export const ACTOR_CONTEXTS = ['patient', 'partner', 'rider', 'admin'] as const;
 export type ActorContext = (typeof ACTOR_CONTEXTS)[number];
 
