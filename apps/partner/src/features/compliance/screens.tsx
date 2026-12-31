@@ -9,15 +9,24 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { router, useCanGoBack } from 'expo-router';
+import { router, useCanGoBack, useFocusEffect } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import {
+  fetchOrgDocumentsApi,
+  fetchOrgEnrollmentsApi,
+  fetchPartnerOrgsApi,
+  fetchServiceDocumentRulesApi,
+  getMobileApiBase,
+  isMobileApiConfigured,
+  type DynamicServiceDocDef,
+} from '@core/api';
 import { useTx } from '@shared/i18n';
 import { colors, font, isDark, themed } from '@shared/theme';
 import { PageBar } from '@shared/components/PageBar';
 import { Row, T } from '@shared/components/ui';
 import { notify } from '@shared/components/Toast';
 import { pickPhoto } from '@core/kit';
-import { maskDate, parseDate } from '@core/rules';
+import { maskDate, parseDate, type Doc } from '@core/rules';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -39,7 +48,16 @@ import {
 import { PartnerNavRail, PartnerSidebar, useWindowClass } from '../../components/PartnerUI';
 import { categories, type CategoryId } from '../../categories/registry';
 import { hh24Brand, md3, md3Breakpoints, md3Shape, md3Space } from '../../theme/md3';
-import { useStore } from '../../lib/store';
+import {
+  enrolledCategoryIds,
+  findSubmittedDoc,
+  pickServerPhoto,
+  submitServerProviderDoc,
+  toBackendCategory,
+  toFrontendCategoryId,
+  type PickedAttachment,
+} from '../../lib/serviceDocs';
+import { useStore, type DocReview } from '../../lib/store';
 import {
   evaluateCategoryDocs,
   filterComplianceDocs,
@@ -50,7 +68,10 @@ import {
   verificationProgress,
   type ComplianceFilterId,
   type EvaluatedDoc,
+  type RuleSpecOverride,
 } from './logic';
+
+type ServerDocRow = Awaited<ReturnType<typeof fetchOrgDocumentsApi>>['items'][number];
 
 // ---------------------------------------------------------------- Collapsible Smart Document Row
 
@@ -58,6 +79,8 @@ const ComplianceDocItem = memo(function ComplianceDocItem({
   item,
   expanded,
   readOnly,
+  isServer,
+  busy,
   onToggle,
   onSave,
   onRemovePhoto,
@@ -66,8 +89,15 @@ const ComplianceDocItem = memo(function ComplianceDocItem({
   item: EvaluatedDoc;
   expanded: boolean;
   readOnly: boolean;
+  isServer?: boolean;
+  busy?: boolean;
   onToggle: (id: string) => void;
-  onSave: (id: string, nextUri: string | undefined, nextExpires: string | undefined) => void;
+  onSave: (
+    id: string,
+    nextUri: string | undefined,
+    nextExpires: string | undefined,
+    extra?: { attachment?: PickedAttachment; docNumber?: string },
+  ) => void;
   onRemovePhoto: (id: string) => void;
   onPreview: (uri: string, title: string) => void;
 }) {
@@ -79,6 +109,8 @@ const ComplianceDocItem = memo(function ComplianceDocItem({
   const savedDateDisplay = doc?.expires ? doc.expires.split('-').reverse().join('/') : '';
   const [draftDate, setDraftDate] = useState(savedDateDisplay);
   const [draftUri, setDraftUri] = useState<string | undefined>(doc?.uri);
+  const [draftAttachment, setDraftAttachment] = useState<PickedAttachment | undefined>(undefined);
+  const [draftNumber, setDraftNumber] = useState('');
   const [dateErr, setDateErr] = useState('');
 
   // Keep draft synchronized when switching categories or receiving external store updates.
@@ -88,6 +120,7 @@ const ComplianceDocItem = memo(function ComplianceDocItem({
 
   useEffect(() => {
     setDraftUri(doc?.uri);
+    setDraftAttachment(undefined);
   }, [doc?.uri]);
 
   const badgeColors =
@@ -97,6 +130,8 @@ const ComplianceDocItem = memo(function ComplianceDocItem({
       ? { bg: colors.amberTint, fg: colors.amber }
       : meta.tone === 'info'
       ? { bg: md3.primaryContainer, fg: md3.onPrimaryContainer }
+      : meta.tone === 'plain'
+      ? { bg: md3.surfaceContainer, fg: md3.onSurfaceVariant }
       : { bg: colors.greenTint, fg: colors.good };
 
   const expiryText =
@@ -139,11 +174,21 @@ const ComplianceDocItem = memo(function ComplianceDocItem({
       }
     }
     setDateErr('');
-    onSave(spec.id, draftUri, nextExpires);
+    onSave(
+      spec.id,
+      draftUri,
+      nextExpires,
+      isServer ? { attachment: draftAttachment, docNumber: draftNumber.trim() || undefined } : undefined,
+    );
   };
 
   const hasChanges =
-    draftUri !== doc?.uri || draftDate !== savedDateDisplay;
+    draftUri !== doc?.uri ||
+    draftDate !== savedDateDisplay ||
+    (isServer ? Boolean(draftAttachment || draftNumber.trim()) : false);
+  const canSubmit = isServer
+    ? !busy && Boolean(draftAttachment || draftNumber.trim() || (draftUri && draftDate !== savedDateDisplay))
+    : hasChanges || status === 'missing';
 
   return (
     <View style={[styles.docCard, status === 'expired' || status === 'rejected' ? styles.docCardUrgent : null]}>
@@ -166,6 +211,13 @@ const ComplianceDocItem = memo(function ComplianceDocItem({
             </T>
           </Row>
           <Row gap={6} style={styles.docTagsRow}>
+            {item.required !== undefined ? (
+              <View style={styles.microChip}>
+                <T size={10.5} weight={600} color={item.required ? md3.primary : md3.onSurfaceVariant}>
+                  {item.required ? tx('Required') : tx('Optional')}
+                </T>
+              </View>
+            ) : null}
             {shared ? (
               <View style={styles.microChip}>
                 <T size={10.5} weight={600} color={md3.onSurfaceVariant}>
@@ -210,6 +262,12 @@ const ComplianceDocItem = memo(function ComplianceDocItem({
                 {tx('Submitted for verification. You can replace the file if needed.')}
               </T>
             </View>
+          ) : null}
+
+          {item.description ? (
+            <T size={12} color={md3.onSurfaceVariant}>
+              {tx(item.description)}
+            </T>
           ) : null}
 
           {shared ? (
@@ -262,7 +320,21 @@ const ComplianceDocItem = memo(function ComplianceDocItem({
             <>
               <Row gap={8}>
                 <Pressable
-                  onPress={() => pickPhoto('camera', setDraftUri)}
+                  onPress={() => {
+                    if (isServer) {
+                      void pickServerPhoto(
+                        'camera',
+                        spec.id,
+                        att => {
+                          setDraftUri(att.uri);
+                          setDraftAttachment(att);
+                        },
+                        msg => notify(tx(msg)),
+                      );
+                    } else {
+                      pickPhoto('camera', setDraftUri);
+                    }
+                  }}
                   accessibilityRole="button"
                   accessibilityLabel={tx('Camera for {{title}}', { title: tx(spec.title) })}
                   style={({ pressed }) => [styles.uploadBtn, pressed && styles.pressed]}>
@@ -272,7 +344,21 @@ const ComplianceDocItem = memo(function ComplianceDocItem({
                   </T>
                 </Pressable>
                 <Pressable
-                  onPress={() => pickPhoto('gallery', setDraftUri)}
+                  onPress={() => {
+                    if (isServer) {
+                      void pickServerPhoto(
+                        'gallery',
+                        spec.id,
+                        att => {
+                          setDraftUri(att.uri);
+                          setDraftAttachment(att);
+                        },
+                        msg => notify(tx(msg)),
+                      );
+                    } else {
+                      pickPhoto('gallery', setDraftUri);
+                    }
+                  }}
                   accessibilityRole="button"
                   accessibilityLabel={tx('Gallery for {{title}}', { title: tx(spec.title) })}
                   style={({ pressed }) => [styles.uploadBtn, pressed && styles.pressed]}>
@@ -282,6 +368,22 @@ const ComplianceDocItem = memo(function ComplianceDocItem({
                   </T>
                 </Pressable>
               </Row>
+
+              {isServer && item.requiresNumber !== false ? (
+                <View style={styles.dateWrap}>
+                  <T size={12.5} weight={600} color={md3.onSurfaceVariant}>
+                    {tx('Document / licence number')}
+                  </T>
+                  <TextInput
+                    value={draftNumber}
+                    onChangeText={setDraftNumber}
+                    placeholder={tx('e.g. GJ-123456')}
+                    placeholderTextColor={md3.outline}
+                    accessibilityLabel={tx('{{title}} number', { title: tx(spec.title) })}
+                    style={styles.dateInput}
+                  />
+                </View>
+              ) : null}
 
               {spec.expires ? (
                 <View style={styles.dateWrap}>
@@ -307,17 +409,19 @@ const ComplianceDocItem = memo(function ComplianceDocItem({
               ) : null}
 
               <Pressable
-                disabled={!hasChanges && status !== 'missing'}
+                disabled={!canSubmit}
                 onPress={handleSave}
                 accessibilityRole="button"
-                accessibilityState={{ disabled: !hasChanges && status !== 'missing' }}
+                accessibilityState={{ disabled: !canSubmit }}
                 style={({ pressed }) => [
                   styles.saveBtn,
-                  !hasChanges && status !== 'missing' && styles.btnDisabled,
+                  !canSubmit && styles.btnDisabled,
                   pressed && styles.pressed,
                 ]}>
                 <T size={13.5} weight={700} color={md3.onPrimary}>
-                  {status === 'rejected' || status === 'expired'
+                  {busy
+                    ? tx('Uploading...')
+                    : status === 'rejected' || status === 'expired'
                     ? tx('Save & resubmit for review')
                     : tx('Save & submit for review')}
                 </T>
@@ -349,15 +453,92 @@ export function Compliance() {
   const dark = isDark();
   const showNav = state.verified && !!state.business && winClass !== 'compact';
   const wrapStyle = winClass !== 'compact' ? styles.deskWrap : styles.fullW;
+  const isServer = isMobileApiConfigured() && !!state.authToken;
+  const token = state.authToken;
 
   const isOwner = (state.role ?? 'owner') === 'owner';
-  const selectedIds = useMemo(
-    () =>
-      Array.from(
-        new Set([...(state.selectedCategories ?? []), ...(state.category ? [state.category] : [])]),
-      ),
-    [state.selectedCategories, state.category],
+  const [serverOrgId, setServerOrgId] = useState(state.organizationId ?? '');
+  const [serverEnrolledIds, setServerEnrolledIds] = useState<CategoryId[] | null>(null);
+  const [serverDocs, setServerDocs] = useState<ServerDocRow[]>([]);
+  const [serverRulesByCat, setServerRulesByCat] = useState<Partial<Record<CategoryId, DynamicServiceDocDef[]>>>({});
+  const [localPreviews, setLocalPreviews] = useState<Record<string, string>>({});
+  const [busyDocId, setBusyDocId] = useState<string | null>(null);
+
+  const orgIdRef = React.useRef(state.organizationId ?? '');
+  const selectedCatsRef = React.useRef(state.selectedCategories ?? []);
+  orgIdRef.current = state.organizationId || serverOrgId || orgIdRef.current;
+  selectedCatsRef.current = state.selectedCategories ?? [];
+
+  const loadServerCompliance = React.useCallback(async () => {
+    if (!isServer || !token) return;
+    try {
+      let resolvedOrgId = orgIdRef.current;
+      if (!resolvedOrgId) {
+        const orgsRes = await fetchPartnerOrgsApi(token);
+        resolvedOrgId = orgsRes.items[0]?.id ?? '';
+        if (resolvedOrgId) {
+          orgIdRef.current = resolvedOrgId;
+          setServerOrgId(resolvedOrgId);
+          set(s => (s.organizationId === resolvedOrgId ? {} : { organizationId: resolvedOrgId }));
+        }
+      }
+      if (!resolvedOrgId) {
+        setServerEnrolledIds([]);
+        return;
+      }
+
+      const [docsRes, enrRes] = await Promise.all([
+        fetchOrgDocumentsApi(token, resolvedOrgId),
+        fetchOrgEnrollmentsApi(token, resolvedOrgId).catch(() => null),
+      ]);
+      setServerDocs([...docsRes.items]);
+
+      const enrolledIds = enrRes
+        ? enrolledCategoryIds(enrRes.items)
+        : selectedCatsRef.current;
+      setServerEnrolledIds(enrolledIds);
+      if (enrRes) {
+        set(s => {
+          const same =
+            s.selectedCategories.length === enrolledIds.length &&
+            s.selectedCategories.every((x, i) => x === enrolledIds[i]);
+          if (same) return {};
+          return {
+            selectedCategories: enrolledIds,
+            category: enrolledIds.includes(s.category as CategoryId) ? s.category : enrolledIds[0],
+          };
+        });
+      }
+
+      const backendCats = enrolledIds.map(toBackendCategory);
+      if (backendCats.length > 0) {
+        const rulesRes = await fetchServiceDocumentRulesApi(backendCats);
+        const byCat: Partial<Record<CategoryId, DynamicServiceDocDef[]>> = {};
+        for (const item of rulesRes.items) {
+          const fid = toFrontendCategoryId(item.category);
+          if (fid) byCat[fid] = item.documents;
+        }
+        setServerRulesByCat(byCat);
+      } else {
+        setServerRulesByCat({});
+      }
+    } catch (err) {
+      notify(err instanceof Error ? err.message : tx('Could not load documents'));
+    }
+  }, [isServer, token, set, tx]);
+
+  useFocusEffect(
+    useCallback(() => {
+      void loadServerCompliance();
+    }, [loadServerCompliance]),
   );
+
+  const selectedIds = useMemo(() => {
+    if (isServer && serverEnrolledIds !== null) return serverEnrolledIds;
+    return Array.from(
+      new Set([...(state.selectedCategories ?? []), ...(state.category ? [state.category] : [])]),
+    );
+  }, [isServer, serverEnrolledIds, state.selectedCategories, state.category]);
 
   const [viewedId, setViewedId] = useState<CategoryId | undefined>(state.category ?? selectedIds[0]);
   const [filter, setFilter] = useState<ComplianceFilterId>('all');
@@ -365,16 +546,86 @@ export function Compliance() {
   const [previewImage, setPreviewImage] = useState<{ uri: string; title: string } | null>(null);
 
   const activeId =
-    viewedId && selectedIds.includes(viewedId) ? viewedId : (state.category ?? selectedIds[0]);
+    viewedId && selectedIds.includes(viewedId) ? viewedId : (state.category && selectedIds.includes(state.category) ? state.category : selectedIds[0]);
+
+  // Build server-backed specs, docs, and review statuses in the exact shape Compliance UI uses.
+  const serverModel = useMemo(() => {
+    if (!isServer) return null;
+    const specsByCat: Partial<Record<CategoryId, RuleSpecOverride[]>> = {};
+    const docsMap: Record<string, Doc> = {};
+    const reviewsMap: Record<string, DocReview> = {};
+    const submittedNoFileIds = new Set<string>();
+    const baseUrl = getMobileApiBase();
+
+    for (const cid of selectedIds) {
+      const defs = serverRulesByCat[cid];
+      if (!defs) continue;
+      specsByCat[cid] = defs.map(def => {
+        const sub = findSubmittedDoc(def, serverDocs);
+        const previewUri = localPreviews[def.key] ?? (sub?.attachmentId ? `${baseUrl}/api/v1/attachments/${sub.attachmentId}/download` : undefined);
+        if (sub && !previewUri) {
+          submittedNoFileIds.add(def.key);
+        }
+        if (sub || previewUri) {
+          docsMap[def.key] = {
+            uri: previewUri,
+            expires: sub?.expiryDate ?? undefined,
+          };
+        }
+        if (sub) {
+          reviewsMap[def.key] = {
+            status:
+              sub.reviewStatus === 'approved'
+                ? 'approved'
+                : sub.reviewStatus === 'rejected' || sub.reviewStatus === 'changes_requested'
+                ? 'rejected'
+                : 'pending',
+            reason: sub.reviewNotes || undefined,
+          };
+        }
+        return {
+          id: def.key,
+          title: def.label,
+          expires: def.requiresExpiry,
+          shared: def.key === 'pan_card' || def.key === 'government_id' || def.key === 'clinic_address_proof' || def.key === 'gst_certificate' || selectedIds.filter(otherId => serverRulesByCat[otherId]?.some(d => d.key === def.key)).length > 1,
+          requiresNumber: def.requiresNumber,
+          required: def.required,
+          description: def.description,
+        };
+      });
+    }
+    return { specsByCat, docsMap, reviewsMap, submittedNoFileIds };
+  }, [isServer, selectedIds, serverRulesByCat, serverDocs, localPreviews]);
+
+  const activeDocs = isServer && serverModel ? serverModel.docsMap : state.docs;
+  const activeReviews = isServer && serverModel ? serverModel.reviewsMap : state.docReviews;
 
   const overall = useMemo(
-    () => overallCompliance(selectedIds, state.docs, state.docReviews),
-    [selectedIds, state.docs, state.docReviews],
+    () =>
+      overallCompliance(
+        selectedIds,
+        activeDocs,
+        activeReviews,
+        undefined,
+        serverModel?.specsByCat,
+        serverModel?.submittedNoFileIds,
+      ),
+    [selectedIds, activeDocs, activeReviews, serverModel],
   );
 
   const currentEval = useMemo(
-    () => (activeId ? evaluateCategoryDocs(activeId, state.docs, state.docReviews) : undefined),
-    [activeId, state.docs, state.docReviews],
+    () =>
+      activeId
+        ? evaluateCategoryDocs(
+            activeId,
+            activeDocs,
+            activeReviews,
+            undefined,
+            serverModel?.specsByCat[activeId],
+            serverModel?.submittedNoFileIds,
+          )
+        : undefined,
+    [activeId, activeDocs, activeReviews, serverModel],
   );
 
   const staffSum = useMemo(() => staffComplianceSummary(state.staff), [state.staff]);
@@ -399,21 +650,53 @@ export function Compliance() {
   );
 
   const handleSaveDoc = useCallback(
-    (id: string, nextUri: string | undefined, nextExpires: string | undefined) => {
-      set(s => ({
-        docs: {
-          ...s.docs,
-          [id]: { ...(s.docs[id] ?? {}), uri: nextUri, expires: nextExpires },
-        },
-        // Always reset review state so a re-uploaded rejected/expired doc moves back to Under review!
-        docReviews: {
-          ...(s.docReviews ?? {}),
-          [id]: { status: 'pending' },
-        },
-      }));
-      notify(tx('Submitted for verification'));
+    async (
+      id: string,
+      nextUri: string | undefined,
+      nextExpires: string | undefined,
+      extra?: { attachment?: PickedAttachment; docNumber?: string },
+    ) => {
+      if (!isServer) {
+        set(s => ({
+          docs: {
+            ...s.docs,
+            [id]: { ...(s.docs[id] ?? {}), uri: nextUri, expires: nextExpires },
+          },
+          // Always reset review state so a re-uploaded rejected/expired doc moves back to Under review!
+          docReviews: {
+            ...(s.docReviews ?? {}),
+            [id]: { status: 'pending' },
+          },
+        }));
+        notify(tx('Submitted for verification'));
+        return;
+      }
+
+      const activeOrgId = orgIdRef.current;
+      if (!token || !activeOrgId) {
+        notify(tx('Create your business organization first.'));
+        return;
+      }
+
+      setBusyDocId(id);
+      try {
+        await submitServerProviderDoc(token, activeOrgId, id, {
+          attachment: extra?.attachment,
+          docNumber: extra?.docNumber,
+          expiryDate: nextExpires,
+        });
+        if (extra?.attachment?.uri) {
+          setLocalPreviews(prev => ({ ...prev, [id]: extra.attachment!.uri }));
+        }
+        notify(tx('Submitted for verification'));
+        await loadServerCompliance();
+      } catch (err) {
+        notify(err instanceof Error ? err.message : tx('Document upload failed'));
+      } finally {
+        setBusyDocId(null);
+      }
     },
-    [set, tx],
+    [isServer, token, set, loadServerCompliance, tx],
   );
 
   const handleRemovePhoto = useCallback(
@@ -777,8 +1060,10 @@ export function Compliance() {
               item={item}
               expanded={expanded}
               readOnly={!isOwner}
+              isServer={isServer}
+              busy={busyDocId === item.spec.id}
               onToggle={handleToggleDoc}
-              onSave={handleSaveDoc}
+              onSave={(id, nextUri, nextExpires, extra) => void handleSaveDoc(id, nextUri, nextExpires, extra)}
               onRemovePhoto={handleRemovePhoto}
               onPreview={(uri, title) => setPreviewImage({ uri, title })}
             />

@@ -27,6 +27,7 @@ import {
 import { IconBox } from '@shared/components/blocks';
 import { pickPhoto } from '@core/kit';
 import { docState, isoDay, maskDate, parseDate, type Doc, type DocSpec, type DocState } from '@core/rules';
+import { pickServerPhoto, type PickedAttachment } from '../lib/serviceDocs';
 import type { Booking, Work } from '../engines/flow';
 import { categories } from '../categories/registry';
 import { listingHidden, openDisputesCount, useStore } from '../lib/store';
@@ -642,14 +643,23 @@ export function PhotoDropzone({
   uri,
   contextLabel,
   onChange,
+  onPickFrom,
 }: {
   label: string;
   hint?: string;
   uri?: string;
   contextLabel?: string;
   onChange: (uri: string) => void;
+  onPickFrom?: (from: 'camera' | 'gallery') => void;
 }) {
   const tx = useTx();
+  const triggerPick = (from: 'camera' | 'gallery') => {
+    if (onPickFrom) {
+      onPickFrom(from);
+    } else {
+      pickPhoto(from, onChange);
+    }
+  };
   return (
     <View style={styles.photoWrap}>
       <Row>
@@ -672,7 +682,7 @@ export function PhotoDropzone({
         </View>
       ) : (
         <Pressable
-          onPress={() => pickPhoto('gallery', onChange)}
+          onPress={() => triggerPick('gallery')}
           accessibilityRole="button"
           accessibilityLabel={`${label}. ${tx('Choose photo')}`}
           style={({ pressed }) => [styles.dropzone, pressed && styles.pressed]}>
@@ -695,7 +705,7 @@ export function PhotoDropzone({
           kind="outline"
           icon={Camera}
           title={tx('Camera')}
-          onPress={() => pickPhoto('camera', onChange)}
+          onPress={() => triggerPick('camera')}
           style={styles.fill}
         />
         <Button
@@ -703,13 +713,20 @@ export function PhotoDropzone({
           kind="outline"
           icon={Upload}
           title={tx('Gallery')}
-          onPress={() => pickPhoto('gallery', onChange)}
+          onPress={() => triggerPick('gallery')}
           style={styles.fill}
         />
       </Row>
     </View>
   );
 }
+
+export type RichDocSpec = DocSpec & {
+  required?: boolean;
+  requiresNumber?: boolean;
+  description?: string;
+  submitted?: boolean;
+};
 
 const docBadge: Record<DocState, [string, Tone]> = {
   missing: ['Needed', 'warn'],
@@ -723,15 +740,24 @@ function DocumentCard({
   doc,
   review,
   onChange,
+  onServerSubmit,
 }: {
-  spec: DocSpec;
+  spec: RichDocSpec;
   doc?: Doc;
   review?: { status: 'pending' | 'approved' | 'rejected'; reason?: string };
   onChange: (doc: Doc) => void;
+  onServerSubmit?: (
+    id: string,
+    payload: { attachment?: PickedAttachment; docNumber?: string; expiryDate?: string },
+  ) => Promise<void>;
 }) {
   const tx = useTx();
   const saved = doc?.expires?.split('-').reverse().join('/') ?? '';
   const [date, setDate] = useState(saved);
+  const [docNumber, setDocNumber] = useState('');
+  const [pickedAttachment, setPickedAttachment] = useState<PickedAttachment | undefined>(undefined);
+  const [submitting, setSubmitting] = useState(false);
+  const [pickError, setPickError] = useState('');
   useEffect(() => {
     setDate(saved);
   }, [saved]);
@@ -747,8 +773,10 @@ function DocumentCard({
       ? ['Expires soon', 'warn']
       : review?.status === 'approved'
       ? ['Approved', 'ok']
-      : review?.status === 'pending' && doc?.uri
+      : review?.status === 'pending' && (doc?.uri || spec.submitted)
       ? ['Pending review', 'info']
+      : state === 'missing' && spec.required === false
+      ? ['Optional', 'plain']
       : docBadge[state];
 
   const parsed = parseDate(date);
@@ -764,6 +792,31 @@ function DocumentCard({
       ? tx('Expires in {{n}} days', { n: left })
       : tx('Valid for {{n}} days', { n: left });
 
+  const canSubmitServer =
+    Boolean(onServerSubmit) &&
+    !submitting &&
+    Boolean(pickedAttachment || docNumber.trim() || (doc?.uri && parsed)) &&
+    (date.trim() === '' || Boolean(parsed));
+
+  const submitServer = async () => {
+    if (!onServerSubmit || !canSubmitServer) return;
+    setSubmitting(true);
+    setPickError('');
+    try {
+      await onServerSubmit(spec.id, {
+        attachment: pickedAttachment,
+        docNumber: docNumber.trim() || undefined,
+        expiryDate: spec.expires ? (parsed ?? undefined) : undefined,
+      });
+      setPickedAttachment(undefined);
+      setDocNumber('');
+    } catch (err) {
+      setPickError(err instanceof Error ? err.message : tx('Document upload failed'));
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   return (
     <Section style={styles.docSection}>
       <Row>
@@ -773,7 +826,11 @@ function DocumentCard({
             {tx(spec.title)}
           </T>
           <T size={12} color={md3.onSurfaceVariant}>
-            {spec.expires ? tx('Photo and expiry date required') : tx('Clear photo required')}
+            {spec.description
+              ? tx(spec.description)
+              : spec.expires
+              ? tx('Photo and expiry date required')
+              : tx('Clear photo required')}
           </T>
         </View>
         <Tag text={tx(badgeText)} tone={tone} />
@@ -781,12 +838,36 @@ function DocumentCard({
       {review?.status === 'rejected' ? (
         <Note tone="bad" text={review.reason ?? tx('Please upload a clearer photo to resubmit.')} />
       ) : null}
+      {pickError ? <Note tone="bad" text={pickError} /> : null}
       <PhotoDropzone
         label={tx('Photo of the document')}
         contextLabel={tx(spec.title)}
-        uri={doc?.uri}
+        uri={pickedAttachment?.uri ?? doc?.uri}
         onChange={uri => onChange({ ...doc, uri })}
+        onPickFrom={
+          onServerSubmit
+            ? from => {
+                void pickServerPhoto(
+                  from,
+                  spec.id,
+                  att => {
+                    setPickedAttachment(att);
+                    onChange({ ...doc, uri: att.uri });
+                  },
+                  msg => setPickError(tx(msg)),
+                );
+              }
+            : undefined
+        }
       />
+      {spec.requiresNumber ? (
+        <Field
+          label={tx('{{title}}: document number', { title: spec.title })}
+          placeholder={tx('e.g. GJ-123456')}
+          value={docNumber}
+          onChangeText={setDocNumber}
+        />
+      ) : null}
       {spec.expires ? (
         <Field
           label={tx('{{title}}: valid until', { title: spec.title })}
@@ -810,6 +891,14 @@ function DocumentCard({
           }}
         />
       ) : null}
+      {onServerSubmit ? (
+        <Button
+          small
+          title={submitting ? tx('Uploading...') : tx('Submit document')}
+          disabled={!canSubmitServer}
+          onPress={() => void submitServer()}
+        />
+      ) : null}
     </Section>
   );
 }
@@ -819,16 +908,28 @@ export function DocumentsList({
   docs,
   reviews,
   onChange,
+  onServerSubmit,
 }: {
-  specs: DocSpec[];
+  specs: RichDocSpec[];
   docs: Record<string, Doc>;
   reviews?: Record<string, { status: 'pending' | 'approved' | 'rejected'; reason?: string }>;
   onChange: (id: string, doc: Doc) => void;
+  onServerSubmit?: (
+    id: string,
+    payload: { attachment?: PickedAttachment; docNumber?: string; expiryDate?: string },
+  ) => Promise<void>;
 }) {
   return (
     <>
       {specs.map(s => (
-        <DocumentCard key={s.id} spec={s} doc={docs[s.id]} review={reviews?.[s.id]} onChange={d => onChange(s.id, d)} />
+        <DocumentCard
+          key={s.id}
+          spec={s}
+          doc={docs[s.id]}
+          review={reviews?.[s.id]}
+          onChange={d => onChange(s.id, d)}
+          onServerSubmit={onServerSubmit}
+        />
       ))}
     </>
   );

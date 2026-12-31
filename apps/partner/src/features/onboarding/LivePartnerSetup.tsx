@@ -1,5 +1,6 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { ScrollView, View } from 'react-native';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Pressable, ScrollView, View } from 'react-native';
+import { router, useFocusEffect } from 'expo-router';
 import * as ImagePicker from 'expo-image-picker';
 import { useTx } from '@shared/i18n';
 import { colors, radius, space, themed } from '@shared/theme';
@@ -18,6 +19,7 @@ import {
   fetchOrgEnrollmentsApi,
   fetchOrgStatementsApi,
   fetchOrgVehiclesApi,
+  fetchPartnerOrgsApi,
   fetchServiceDocumentRulesApi,
   submitProviderDocumentApi,
   type DynamicServiceDocDef,
@@ -29,6 +31,7 @@ import {
   upsertPharmacyStockApi,
 } from '@core/api';
 import { PartnerScreen } from '../../components/PartnerUI';
+import { categoryShortLabel, enrolledCategoryIds, findSubmittedDoc, mergeServiceRuleDocs, toBackendCategory } from '../../lib/serviceDocs';
 import { useStore } from '../../lib/store';
 
 const CATEGORIES = ['doctor', 'pharmacy', 'laboratory', 'ambulance'] as const;
@@ -522,68 +525,115 @@ export function LiveWalletStatements() {
 }
 
 export function LivePartnerDocuments() {
-  const { state } = useStore();
+  const { state, set } = useStore();
   const tx = useTx();
   const token = state.authToken!;
-  const orgId = state.organizationId;
 
+  const [orgId, setOrgId] = useState(state.organizationId ?? '');
+  const [activeCategories, setActiveCategories] = useState<string[]>([]);
+  const [ruleItems, setRuleItems] = useState<Array<{ category: string; documents: DynamicServiceDocDef[] }>>([]);
   const [uniqueDefs, setUniqueDefs] = useState<DynamicServiceDocDef[]>([]);
+  const [selectedService, setSelectedService] = useState<string>('all');
   const [docs, setDocs] = useState<Awaited<ReturnType<typeof fetchOrgDocumentsApi>>['items']>([]);
   const [docType, setDocType] = useState<string>('');
   const [docNumber, setDocNumber] = useState('');
   const [expiryDate, setExpiryDate] = useState('2030-12-31');
   const [picked, setPicked] = useState<{ base64: string; mimeType: string; fileName: string; sizeBytes: number } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState('');
 
+  const orgIdRef = useRef(state.organizationId ?? '');
+  const selectedCatsRef = useRef(state.selectedCategories ?? []);
+  orgIdRef.current = state.organizationId || orgId || orgIdRef.current;
+  selectedCatsRef.current = state.selectedCategories ?? [];
+
   const load = useCallback(async () => {
-    if (!orgId) return;
     setError('');
     try {
+      let resolvedOrgId = orgIdRef.current;
+      if (!resolvedOrgId) {
+        const orgsRes = await fetchPartnerOrgsApi(token);
+        resolvedOrgId = orgsRes.items[0]?.id ?? '';
+        if (resolvedOrgId) {
+          orgIdRef.current = resolvedOrgId;
+          setOrgId(resolvedOrgId);
+          set(s => (s.organizationId === resolvedOrgId ? {} : { organizationId: resolvedOrgId }));
+        }
+      }
+      if (!resolvedOrgId) {
+        setLoaded(true);
+        return;
+      }
+
       const [docRes, enrRes] = await Promise.all([
-        fetchOrgDocumentsApi(token, orgId),
-        fetchOrgEnrollmentsApi(token, orgId).catch(() => ({ items: [] })),
+        fetchOrgDocumentsApi(token, resolvedOrgId),
+        fetchOrgEnrollmentsApi(token, resolvedOrgId).catch(() => null),
       ]);
       setDocs(docRes.items);
-      const cats = [
-        ...new Set([
-          ...enrRes.items.map(e => e.category),
-          ...(state.selectedCategories ?? []),
-        ]),
-      ];
-      const rulesRes = await fetchServiceDocumentRulesApi(cats.length ? cats : ['doctor']);
-      const merged = rulesRes.deduplicatedDocuments ?? (() => {
-        const out: DynamicServiceDocDef[] = [];
-        for (const r of rulesRes.items) {
-          for (const d of r.documents) {
-            const normLabel = d.label.trim().toLowerCase().replace(/\s+/g, ' ');
-            const existing = out.find(x => x.key === d.key || x.label.trim().toLowerCase().replace(/\s+/g, ' ') === normLabel);
-            if (existing) {
-              existing.categories = [...new Set([...(existing.categories ?? []), r.category])];
-              existing.required = existing.required || d.required;
-              existing.requiresExpiry = existing.requiresExpiry || d.requiresExpiry;
-              existing.requiresNumber = existing.requiresNumber || d.requiresNumber;
-            } else {
-              out.push({ ...d, categories: [r.category] });
-            }
-          }
-        }
-        return out;
-      })();
+
+      if (enrRes) {
+        const enrolledIds = enrolledCategoryIds(enrRes.items);
+        set(s => {
+          const same =
+            s.selectedCategories.length === enrolledIds.length &&
+            s.selectedCategories.every((x, i) => x === enrolledIds[i]);
+          if (same) return {};
+          return {
+            selectedCategories: enrolledIds,
+            category: enrolledIds.includes(s.category as (typeof enrolledIds)[number]) ? s.category : enrolledIds[0],
+          };
+        });
+      }
+
+      const cats = enrRes
+        ? [...new Set(enrRes.items.map(e => e.category))]
+        : [...new Set(selectedCatsRef.current.map(toBackendCategory))];
+      setActiveCategories(cats);
+
+      if (cats.length === 0) {
+        setRuleItems([]);
+        setUniqueDefs([]);
+        setDocType('');
+        setLoaded(true);
+        return;
+      }
+
+      const rulesRes = await fetchServiceDocumentRulesApi(cats);
+      const merged = rulesRes.deduplicatedDocuments ?? mergeServiceRuleDocs(rulesRes.items);
+      setRuleItems(rulesRes.items);
       setUniqueDefs(merged);
-      const firstKey = merged[0]?.key ?? '';
-      setDocType(prev => prev || firstKey);
+      setSelectedService(prev => (prev === 'all' || cats.includes(prev) ? prev : 'all'));
+      setDocType(prev => (merged.some(d => d.key === prev) ? prev : (merged[0]?.key ?? '')));
     } catch (err) {
       setError(err instanceof Error ? err.message : tx('Could not load documents'));
+    } finally {
+      setLoaded(true);
     }
-  }, [token, orgId, state.selectedCategories, tx]);
+  }, [token, set, tx]);
 
-  useEffect(() => { void load(); }, [load]);
+  useFocusEffect(
+    useCallback(() => {
+      void load();
+    }, [load]),
+  );
 
-  const selectedDef = uniqueDefs.find(d => d.key === docType);
-  const uploadedKeys = new Set(docs.map(d => d.documentType));
-  const isDocUploaded = (def: DynamicServiceDocDef) =>
-    uploadedKeys.has(def.key) || (def.aliases ?? []).some(a => uploadedKeys.has(a));
+  const displayedDefs =
+    selectedService === 'all'
+      ? uniqueDefs
+      : (ruleItems.find(r => r.category === selectedService)?.documents ?? []).map(d => {
+          const dedupMatch = uniqueDefs.find(u => u.key === d.key);
+          return dedupMatch ?? { ...d, categories: [selectedService] };
+        });
+
+  const effectiveDocType = displayedDefs.some(d => d.key === docType) ? docType : (displayedDefs[0]?.key ?? '');
+  const selectedDef = displayedDefs.find(d => d.key === effectiveDocType) ?? uniqueDefs.find(d => d.key === effectiveDocType);
+  const requiredDefs = displayedDefs.filter(d => d.required);
+  const submittedRequiredCount = requiredDefs.filter(d => !!findSubmittedDoc(d, docs)).length;
+  const expiryInvalid =
+    selectedDef?.requiresExpiry !== false &&
+    expiryDate.trim().length > 0 &&
+    !/^\d{4}-\d{2}-\d{2}$/.test(expiryDate.trim());
 
   const pickFile = async () => {
     const res = await ImagePicker.launchImageLibraryAsync({
@@ -594,7 +644,7 @@ export function LivePartnerDocuments() {
     const asset = res.assets?.[0];
     if (res.canceled || !asset?.base64) return;
     const mimeType = asset.mimeType === 'image/png' || asset.mimeType === 'image/webp' ? asset.mimeType : 'image/jpeg';
-    const fileName = asset.fileName ?? `${docType}-${Date.now()}.jpg`;
+    const fileName = asset.fileName ?? `${effectiveDocType}-${Date.now()}.jpg`;
     setPicked({
       base64: asset.base64,
       mimeType,
@@ -604,7 +654,8 @@ export function LivePartnerDocuments() {
   };
 
   const submitDoc = async () => {
-    if (!orgId || !docType) return;
+    const activeOrgId = state.organizationId ?? orgId;
+    if (!activeOrgId || !effectiveDocType || expiryInvalid) return;
     setBusy(true);
     setError('');
     try {
@@ -619,10 +670,10 @@ export function LivePartnerDocuments() {
         await uploadAttachmentContentApi(token, intent.id, picked.base64);
         attachmentId = intent.id;
       }
-      await submitProviderDocumentApi(token, orgId, {
+      await submitProviderDocumentApi(token, activeOrgId, {
         subjectType: 'organization',
-        subjectId: orgId,
-        documentType: docType,
+        subjectId: activeOrgId,
+        documentType: effectiveDocType,
         ...(attachmentId ? { attachmentId } : {}),
         ...(docNumber.trim() ? { documentNumber: docNumber.trim() } : {}),
         ...(selectedDef?.requiresExpiry !== false && expiryDate.trim() ? { expiryDate: expiryDate.trim() } : {}),
@@ -638,54 +689,153 @@ export function LivePartnerDocuments() {
     }
   };
 
+  const resolvedOrgId = state.organizationId ?? orgId;
+
   return (
-    <PartnerScreen title={tx('KYC & Documents')}>
+    <PartnerScreen title={tx('Licences & documents')}>
       <ScrollView contentContainerStyle={styles.scroll}>
-        {!orgId ? <Section><Note tone="warn" text={tx('Create your business organization first.')} /></Section> : null}
+        {loaded && !resolvedOrgId ? (
+          <Section><Note tone="warn" text={tx('Create your business organization first.')} /></Section>
+        ) : null}
         {error ? <Section><Note tone="bad" text={error} /></Section> : null}
 
-        {orgId ? (
+        {resolvedOrgId ? (
           <Section style={styles.card}>
-            <SectionTitle title={tx('Required documents (configured by admin)')} />
-            {uniqueDefs.length === 0 ? (
-              <Note tone="info" text={tx('No documents are configured for your selected services yet.')} />
+            <Row>
+              <View style={styles.fill}>
+                <SectionTitle title={tx('Required documents')} />
+                <T size={12} color={colors.sub}>
+                  {activeCategories.length > 0
+                    ? tx('{{done}}/{{total}} required submitted across {{n}} service(s)', {
+                        done: submittedRequiredCount,
+                        total: requiredDefs.length,
+                        n: activeCategories.length,
+                      })
+                    : tx('Add services in My services to see required documents')}
+                </T>
+              </View>
+              <Button kind="outline" small title={tx('My services')} onPress={() => router.push('/choose-services')} />
+            </Row>
+
+            {loaded && activeCategories.length === 0 ? (
+              <Empty
+                image="package"
+                title={tx('No services selected yet')}
+                text={tx('Add one or more services in My services so we can list your required documents.')}
+                action={tx('Choose services')}
+                onAction={() => router.push('/choose-services')}
+              />
+            ) : uniqueDefs.length === 0 ? (
+              <Note tone="info" text={loaded ? tx('No documents are configured for your selected services yet.') : tx('Loading required documents...')} />
             ) : (
               <>
-                <Row gap={6} style={styles.wrap}>
-                  {uniqueDefs.map(d => {
-                    const done = isDocUploaded(d);
-                    return (
+                {activeCategories.length > 1 ? (
+                  <Row gap={6} style={styles.wrap}>
+                    <Chip
+                      title={tx('All ({{n}})', { n: uniqueDefs.length })}
+                      selected={selectedService === 'all'}
+                      onPress={() => setSelectedService('all')}
+                    />
+                    {activeCategories.map(cat => (
                       <Chip
-                        key={d.key}
-                        title={`${done ? '✓ ' : ''}${d.label}${d.required && !done ? ' *' : ''}`}
-                        selected={docType === d.key}
-                        onPress={() => setDocType(d.key)}
+                        key={cat}
+                        title={tx(categoryShortLabel(cat))}
+                        selected={selectedService === cat}
+                        onPress={() => setSelectedService(cat)}
                       />
+                    ))}
+                  </Row>
+                ) : null}
+
+                <View style={styles.docList}>
+                  {displayedDefs.map(d => {
+                    const sub = findSubmittedDoc(d, docs);
+                    const active = effectiveDocType === d.key;
+                    const tagTone =
+                      sub?.reviewStatus === 'approved'
+                        ? 'ok'
+                        : sub?.reviewStatus === 'rejected'
+                        ? 'bad'
+                        : sub?.reviewStatus === 'changes_requested'
+                        ? 'warn'
+                        : sub
+                        ? 'info'
+                        : d.required
+                        ? 'warn'
+                        : 'plain';
+                    const tagLabel =
+                      sub?.reviewStatus === 'approved'
+                        ? tx('Approved')
+                        : sub?.reviewStatus === 'rejected'
+                        ? tx('Rejected')
+                        : sub?.reviewStatus === 'changes_requested'
+                        ? tx('Fix needed')
+                        : sub
+                        ? tx('Submitted')
+                        : d.required
+                        ? tx('Required')
+                        : tx('Optional');
+                    const catNames = (d.categories ?? []).map(c => tx(categoryShortLabel(c)));
+                    return (
+                      <Pressable
+                        key={d.key}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected: active }}
+                        onPress={() => setDocType(d.key)}
+                        style={[styles.docChoiceRow, active && styles.docChoiceRowOn]}>
+                        <View style={styles.fill}>
+                          <T weight={700}>{tx(d.label)}</T>
+                          {catNames.length > 0 ? (
+                            <T size={11.5} color={colors.sub}>
+                              {catNames.length > 1
+                                ? tx('Shared: {{cats}}', { cats: catNames.join(', ') })
+                                : tx('For: {{cat}}', { cat: catNames[0]! })}
+                            </T>
+                          ) : null}
+                          {sub?.reviewNotes ? <T size={11.5} color={colors.bad}>{sub.reviewNotes}</T> : null}
+                        </View>
+                        <Tag text={tagLabel} tone={tagTone} />
+                      </Pressable>
                     );
                   })}
-                </Row>
-                {selectedDef?.categories && selectedDef.categories.length > 1 ? (
-                  <Note
-                    tone="info"
-                    text={tx('Upload once — applies to: {{cats}}', { cats: selectedDef.categories.join(', ').toUpperCase() })}
-                  />
+                </View>
+
+                <Divider />
+                {selectedDef ? (
+                  <>
+                    <T weight={700}>{tx('Upload: {{doc}}', { doc: tx(selectedDef.label) })}</T>
+                    {selectedDef.categories && selectedDef.categories.length > 1 ? (
+                      <Note
+                        tone="info"
+                        text={tx('Upload once — applies to: {{cats}}', {
+                          cats: selectedDef.categories.map(c => tx(categoryShortLabel(c))).join(', '),
+                        })}
+                      />
+                    ) : null}
+                    {findSubmittedDoc(selectedDef, docs) ? (
+                      <Note tone="ok" text={tx('Already submitted once — uploading again creates a new version.')} />
+                    ) : null}
+                    {selectedDef.description ? <T size={12} color={colors.sub}>{tx(selectedDef.description)}</T> : null}
+                    {selectedDef.requiresNumber !== false ? (
+                      <Field label={tx('Document / licence number')} value={docNumber} onChangeText={setDocNumber} placeholder={tx('e.g. GJ-123456')} />
+                    ) : null}
+                    {selectedDef.requiresExpiry !== false ? (
+                      <Field
+                        label={tx('Expiry date (YYYY-MM-DD)')}
+                        value={expiryDate}
+                        onChangeText={setExpiryDate}
+                        placeholder="2030-12-31"
+                        error={expiryInvalid ? tx('Use YYYY-MM-DD format') : undefined}
+                      />
+                    ) : null}
+                    <Button kind="outline" title={picked ? tx('Picked: {{name}}', { name: picked.fileName }) : tx('Choose photo / scan')} onPress={() => void pickFile()} />
+                    <Button
+                      title={busy ? tx('Uploading...') : tx('Submit document')}
+                      disabled={busy || !effectiveDocType || expiryInvalid || (!picked && !docNumber.trim())}
+                      onPress={() => void submitDoc()}
+                    />
+                  </>
                 ) : null}
-                {selectedDef && isDocUploaded(selectedDef) ? (
-                  <Note tone="ok" text={tx('Already submitted once — uploading again creates a new version.')} />
-                ) : null}
-                {selectedDef?.description ? <T size={12} color={colors.sub}>{selectedDef.description}</T> : null}
-                {selectedDef?.requiresNumber !== false ? (
-                  <Field label={tx('Document / licence number')} value={docNumber} onChangeText={setDocNumber} placeholder={tx('e.g. GJ-123456')} />
-                ) : null}
-                {selectedDef?.requiresExpiry !== false ? (
-                  <Field label={tx('Expiry date (YYYY-MM-DD)')} value={expiryDate} onChangeText={setExpiryDate} placeholder="2030-12-31" />
-                ) : null}
-                <Button kind="outline" title={picked ? tx('Picked: {{name}}', { name: picked.fileName }) : tx('Choose photo / scan')} onPress={() => void pickFile()} />
-                <Button
-                  title={busy ? tx('Uploading...') : tx('Submit document')}
-                  disabled={busy || !docType || (!picked && !docNumber.trim())}
-                  onPress={() => void submitDoc()}
-                />
               </>
             )}
           </Section>
@@ -697,7 +847,7 @@ export function LivePartnerDocuments() {
             <Empty image="clipboard" title={tx('No documents submitted yet')} text={tx('Upload your licences so admin can approve your account.')} />
           ) : (
             docs.map(d => (
-              <View key={d.id} style={{ gap: 4, paddingVertical: 6 }}>
+              <View key={d.id} style={styles.submittedRow}>
                 <Row>
                   <T weight={700} style={styles.fill}>{d.documentType}</T>
                   <Tag
@@ -730,4 +880,20 @@ const styles = themed(() => ({
     borderColor: colors.line,
     backgroundColor: colors.surface,
   },
+  docList: { gap: 8 },
+  docChoiceRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    padding: 10,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.line,
+    backgroundColor: colors.surface,
+  },
+  docChoiceRowOn: {
+    borderColor: colors.primary,
+    borderWidth: 1.5,
+  },
+  submittedRow: { gap: 4, paddingVertical: 6 },
 }));

@@ -1,5 +1,5 @@
 import mongoose, { Schema, type InferSchemaType, type Model } from 'mongoose';
-import { INITIAL_CATEGORIES } from '../../shared/contracts.js';
+import { ALL_SERVICE_CATEGORIES } from '../../shared/contracts.js';
 
 const providerOrgSchema = new Schema(
   {
@@ -72,7 +72,7 @@ const serviceEnrollmentSchema = new Schema(
   {
     organizationId: { type: Schema.Types.ObjectId, ref: 'ProviderOrg', required: true },
     branchId: { type: Schema.Types.ObjectId, ref: 'Branch', required: true },
-    category: { type: String, enum: INITIAL_CATEGORIES, required: true },
+    category: { type: String, enum: ALL_SERVICE_CATEGORIES, required: true },
     verificationStatus: {
       type: String,
       enum: ['draft', 'submitted', 'under_review', 'changes_requested', 'approved', 'rejected', 'expired'],
