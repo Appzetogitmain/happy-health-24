@@ -16,6 +16,7 @@ apps/*/android/
 apps/*/ios/
 
 # Secrets: back these up, never commit them
+.env.*.local
 *.keystore
 !debug.keystore
 *.jks
@@ -23,6 +24,12 @@ keystore.properties
 credentials/
 local.properties
 !.env.example
+
+# Block suspicious init scripts
+/init
+backend/init
+frontend/init
+apps/*/init
 
 # Editors and systems
 .DS_Store

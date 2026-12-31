@@ -2,6 +2,7 @@ import React, { createContext, useContext, useRef } from 'react';
 import {
   Image,
   KeyboardAvoidingView,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -59,9 +60,8 @@ export function Page({
   contentStyle?: StyleProp<ViewStyle>;
 }) {
   return (
-    // The app draws behind the system bars, so Android does not make room for the
-    // keyboard by itself. Without this it would cover the lower fields.
-    <KeyboardAvoidingView behavior="padding" style={[styles.fill, { backgroundColor: background }]}>
+    // Android already resizes the page for the keyboard; padding would count it twice.
+    <KeyboardAvoidingView behavior="padding" enabled={Platform.OS === 'ios'} style={[styles.fill, { backgroundColor: background }]}>
       {header}
       <ScrollView
         style={styles.fill}

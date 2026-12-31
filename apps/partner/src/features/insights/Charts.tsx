@@ -1,23 +1,36 @@
 import React, { memo, useState } from 'react';
 import { Modal, Pressable, View } from 'react-native';
-import Svg, { Circle, Line } from 'react-native-svg';
+import Svg, { Circle, Line, Rect } from 'react-native-svg';
 import { useTx } from '@shared/i18n';
 import { colors, isDark, themed } from '@shared/theme';
 import { Row, T } from '@shared/components/ui';
 import { inr } from '@core/rules';
-import { Check, Download, FileSpreadsheet, FileText, Star, X } from '../../components/icons';
-import { hh24Brand, md3, md3Shape, md3Space } from '../../theme/md3';
+import {
+  Check,
+  ChevronRight,
+  CircleAlert,
+  Clock,
+  Download,
+  FileSpreadsheet,
+  FileText,
+  Info,
+  Star,
+  X,
+} from '../../components/icons';
+import { hh24Brand, md3, md3Elevation, md3Shape, md3Space } from '../../theme/md3';
 import {
   formatCompactInr,
   formatDeltaPct,
+  formatDurationSec,
   pctChange,
+  type InsightsSnapshot,
   type MetricMode,
   type PeakHourSlot,
   type PeriodId,
   type SeriesPoint,
 } from './data';
 
-// ---------------------------------------------------------------- Delta Pill (accessible contrast in light & dark)
+// ---------------------------------------------------------------- Delta Pill (quiet semantic badge)
 
 export const DeltaPill = memo(function DeltaPill({
   label,
@@ -44,16 +57,211 @@ export const DeltaPill = memo(function DeltaPill({
 
   return (
     <View style={[styles.deltaPill, { backgroundColor: bg }]}>
-      <T size={11.5} weight={700} color={fg} style={styles.tabular} maxFontSizeMultiplier={1.2}>
+      <T size={11.5} weight={600} color={fg} style={styles.tabular} maxFontSizeMultiplier={1.2}>
         {label}
       </T>
     </View>
   );
 });
 
+// ---------------------------------------------------------------- Practice Insights Dashboard Preview Card
+
+/** Live weekly snapshot card for the Partner Dashboard (Today tab). Single Pressable root (web-safe). */
+export const PracticeInsightsPreview = memo(function PracticeInsightsPreview({
+  snapshot,
+  isOwner,
+  onPress,
+}: {
+  snapshot: InsightsSnapshot;
+  isOwner: boolean;
+  onPress: () => void;
+}) {
+  const tx = useTx();
+  const dark = isDark();
+  const primaryVal = isOwner ? inr(snapshot.totals.rev) : String(snapshot.totals.orders);
+  const deltaVal = isOwner ? snapshot.totals.revDeltaPct : snapshot.totals.ordersDeltaPct;
+  const primaryLabel = isOwner
+    ? tx('This week · {{unit}}', { unit: tx(snapshot.terms.unitPlural) })
+    : tx('Completed {{unit}}', { unit: tx(snapshot.terms.unitPlural) });
+  const subSummary = isOwner
+    ? `${snapshot.totals.orders} ${tx(snapshot.terms.unitPlural)} · ${inr(snapshot.totals.avgOrderValue)} ${tx('avg')}`
+    : `${formatDurationSec(snapshot.totals.responseSec)} ${tx('avg response')} · ${snapshot.totals.cancellationRate}% ${tx('cancelled')}`;
+
+  // Miniature 7-day SVG sparkline bars with peak highlighted in Trust Blue
+  const values = snapshot.series.map(d => (isOwner ? d.rev : d.orders));
+  const maxVal = Math.max(1, ...values);
+  const svgW = 127;
+  const svgH = 56;
+  const barGap = 6;
+  const count = Math.max(1, values.length);
+  const barW = Math.floor((svgW - barGap * (count - 1)) / count);
+  const plotW = barW * count + barGap * (count - 1);
+  const peakIdx = values.reduce((best, v, idx) => (v > values[best]! ? idx : best), 0);
+  const idleBarColor = dark ? '#1E3A44' : '#DCEEF4';
+  const peakBarColor = md3.primary;
+
+  // Compact 3-column metrics strip (owner vs manager safe)
+  const metrics = isOwner
+    ? [
+        {
+          label: tx('Repeat'),
+          value: `${snapshot.totals.repeatRate}%`,
+          tone: md3.onSurface,
+        },
+        {
+          label: tx('Rating'),
+          value: snapshot.rating.isLive ? snapshot.rating.avg.toFixed(1) : '—',
+          star: snapshot.rating.isLive,
+          tone: md3.onSurface,
+        },
+        {
+          label: tx('Quality'),
+          value: `${snapshot.quality.score}/100`,
+          tone: snapshot.compliance.hidden ? colors.bad : colors.good,
+        },
+      ]
+    : [
+        {
+          label: tx('On-time'),
+          value: `${snapshot.quality.onTimePct}%`,
+          tone: snapshot.quality.onTimePct >= 92 ? colors.good : md3.onSurface,
+        },
+        {
+          label: tx('Rating'),
+          value: snapshot.rating.isLive ? snapshot.rating.avg.toFixed(1) : '—',
+          star: snapshot.rating.isLive,
+          tone: md3.onSurface,
+        },
+        {
+          label: tx('Response'),
+          value: formatDurationSec(snapshot.totals.responseSec),
+          tone: md3.onSurface,
+        },
+      ];
+
+  const topAction = snapshot.actions[0];
+  const actionTone =
+    topAction?.tone === 'bad'
+      ? { bg: colors.redTint, fg: dark ? '#FCA5A5' : colors.bad, Icon: CircleAlert }
+      : topAction?.tone === 'warn'
+      ? { bg: colors.amberTint, fg: colors.amber, Icon: Clock }
+      : { bg: md3.surfaceContainerLow, fg: md3.primary, Icon: Info };
+
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={`${tx('Practice insights')}: ${primaryVal}, ${formatDeltaPct(deltaVal)} ${tx(snapshot.compareLabel)}. ${tx('Tap to view full report')}`}
+      style={({ pressed }) => [styles.previewCard, pressed && styles.pressedCard]}>
+      {/* Top Row: Headline figure + miniature 7-day SVG bar trend */}
+      <View style={styles.previewTop}>
+        <View style={styles.previewLeft}>
+          <Row gap={8} style={styles.previewEyebrowRow}>
+            <T size={12} weight={500} color={md3.onSurfaceVariant} numberOfLines={1}>
+              {primaryLabel}
+            </T>
+          </Row>
+          <Row gap={8} style={styles.previewValRow}>
+            <T size={28} weight={600} color={md3.onSurface} style={styles.tabular} numberOfLines={1}>
+              {primaryVal}
+            </T>
+            <DeltaPill label={formatDeltaPct(deltaVal)} positive={deltaVal >= 0} />
+          </Row>
+          <T size={12.5} color={md3.onSurfaceVariant} style={styles.tabular} numberOfLines={1}>
+            {subSummary}
+          </T>
+        </View>
+
+        <View style={styles.previewChartBox} accessibilityElementsHidden>
+          <Svg width={plotW} height={svgH}>
+            <Line
+              x1={0}
+              y1={svgH - 1}
+              x2={plotW}
+              y2={svgH - 1}
+              stroke={md3.outlineVariant}
+              strokeWidth={1}
+            />
+            {values.map((v, i) => {
+              const h = Math.max(8, Math.round((v / maxVal) * (svgH - 10)));
+              const x = i * (barW + barGap);
+              const y = svgH - 2 - h;
+              const isPeak = i === peakIdx;
+              return (
+                <React.Fragment key={snapshot.series[i]?.id ?? i}>
+                  <Rect
+                    x={x}
+                    y={y}
+                    width={barW}
+                    height={h}
+                    rx={4}
+                    ry={4}
+                    fill={isPeak ? peakBarColor : idleBarColor}
+                  />
+                  {isPeak ? (
+                    <Circle
+                      cx={x + barW / 2}
+                      cy={y - 5}
+                      r={2.5}
+                      fill={hh24Brand.aqua}
+                    />
+                  ) : null}
+                </React.Fragment>
+              );
+            })}
+          </Svg>
+          <View style={[styles.previewDays, { width: plotW, gap: barGap }]}>
+            {snapshot.series.map((pt, i) => (
+              <T
+                key={pt.id}
+                size={10}
+                weight={i === peakIdx ? 700 : 500}
+                color={i === peakIdx ? md3.primary : md3.onSurfaceVariant}
+                maxFontSizeMultiplier={1}
+                style={[styles.previewDayText, { width: barW }]}>
+                {pt.label.slice(0, 1)}
+              </T>
+            ))}
+          </View>
+        </View>
+      </View>
+
+      {/* Aligned 3-Column Metrics Strip */}
+      <View style={styles.previewStats}>
+        {metrics.map((m, idx) => (
+          <View key={m.label} style={[styles.previewStatCell, idx > 0 && styles.previewStatDivider]}>
+            <T size={12} color={md3.onSurfaceVariant} numberOfLines={1}>
+              {m.label}
+            </T>
+            <Row gap={4} style={styles.previewStatValRow}>
+              <T size={16} weight={600} color={m.tone} style={styles.tabular} numberOfLines={1}>
+                {m.value}
+              </T>
+              {m.star ? (
+                <Star size={12} color={hh24Brand.amber} fill={hh24Brand.amber} strokeWidth={1.6} />
+              ) : null}
+            </Row>
+          </View>
+        ))}
+      </View>
+
+      {/* Single Highest-Priority Insight Line */}
+      {topAction ? (
+        <View style={[styles.previewFoot, { backgroundColor: actionTone.bg }]}>
+          <actionTone.Icon size={15} color={actionTone.fg} strokeWidth={2} />
+          <T size={12.5} weight={500} color={topAction.tone === 'ok' || topAction.tone === 'info' ? md3.onSurface : actionTone.fg} style={styles.fill} numberOfLines={1}>
+            {tx(topAction.title)}
+          </T>
+          <ChevronRight size={15} color={actionTone.fg} strokeWidth={2} />
+        </View>
+      ) : null}
+    </Pressable>
+  );
+});
+
 // ---------------------------------------------------------------- Interactive Period Trend Chart
 
-const CHART_HEIGHT = 152;
+const CHART_HEIGHT = 176;
 
 export const TrendChart = memo(function TrendChart({
   data,
@@ -73,10 +281,13 @@ export const TrendChart = memo(function TrendChart({
   compareLabel: string;
 }) {
   const tx = useTx();
+  const dark = isDark();
   const isRev = mode === 'revenue';
   const activeBarColor = isRev ? md3.primary : hh24Brand.aqua;
-  const inactiveBarColor = isRev ? md3.primaryContainer : md3.secondaryContainer;
-  const prevBarColor = md3.surfaceContainerHighest;
+  const idleBarColor = isRev
+    ? dark ? '#183640' : '#DCEEF4'
+    : dark ? '#163836' : '#DCEFEB';
+  const prevBarColor = dark ? '#2C2C33' : '#E2E9EE';
 
   const valueOf = (d: SeriesPoint) => (isRev ? d.rev : d.orders);
   const prevOf = (d: SeriesPoint) => (isRev ? d.prevRev : d.prevOrders);
@@ -86,8 +297,7 @@ export const TrendChart = memo(function TrendChart({
     avgValue,
     ...data.map(d => Math.max(valueOf(d), prevOf(d))),
   );
-  // Headroom so the highest bar & peak indicator never clip
-  const scaleMax = maxVal * 1.15;
+  const scaleMax = maxVal * 1.16;
   const avgPctBottom = Math.min(92, Math.max(6, (avgValue / scaleMax) * 100));
 
   const peakItem = data.reduce((best, d) => (valueOf(d) > valueOf(best) ? d : best), data[0]!);
@@ -100,29 +310,30 @@ export const TrendChart = memo(function TrendChart({
 
   return (
     <View style={styles.trendWrap}>
-      {/* Live Datum Readout Strip */}
+      {/* Calm Integrated Datum Readout (no nested grey box) */}
       <View style={styles.inspector}>
         <View style={styles.fill}>
-          <Row gap={6}>
-            <T size={13} weight={700} color={md3.onSurface}>
+          <Row gap={8} style={styles.inspectorTitleRow}>
+            <View style={[styles.inspectorDot, { backgroundColor: activeBarColor }]} />
+            <T size={13.5} weight={600} color={md3.onSurface}>
               {selected.fullLabel}
             </T>
             {isPeak ? (
-              <View style={styles.peakBadge}>
-                <T size={10} weight={700} color={md3.onSecondaryContainer} maxFontSizeMultiplier={1.1}>
+              <View style={styles.peakTag}>
+                <T size={11} weight={600} color={md3.onSecondaryContainer} maxFontSizeMultiplier={1.1}>
                   {tx('Peak')}
                 </T>
               </View>
             ) : null}
           </Row>
-          <T size={12} color={md3.onSurfaceVariant} style={styles.tabular}>
+          <T size={12.5} color={md3.onSurfaceVariant} style={styles.tabular}>
             {isRev
               ? `${selected.orders} ${tx(unitPlural)} · ${inr(selAvgTicket)} ${tx('avg')} · ${formatCompactInr(selPrev)} ${tx('prev')}`
               : `${inr(selected.rev)} · ${selPrev} ${tx('prev')} · ${selected.avgResponseSec}s ${tx('resp')}`}
           </T>
         </View>
         <View style={styles.inspectorRight}>
-          <T size={16} weight={800} color={md3.onSurface} style={styles.tabular}>
+          <T size={18} weight={600} color={md3.onSurface} style={styles.tabular}>
             {isRev ? inr(selVal) : `${selVal}`}
           </T>
           <DeltaPill
@@ -133,26 +344,25 @@ export const TrendChart = memo(function TrendChart({
         </View>
       </View>
 
-      {/* Bar Plot Area with SVG Gridlines & Dashed Average Line */}
+      {/* Hairline-Gridded Bar Plot */}
       <View style={styles.plotOuter}>
         <View style={styles.yAxis}>
-          <T size={10.5} weight={500} color={md3.onSurfaceVariant} style={styles.tabular} maxFontSizeMultiplier={1.1}>
+          <T size={11} weight={400} color={md3.onSurfaceVariant} style={styles.tabular} maxFontSizeMultiplier={1.1}>
             {isRev ? formatCompactInr(Math.round(scaleMax)) : `${Math.round(scaleMax)}`}
           </T>
-          <T size={10.5} weight={500} color={md3.onSurfaceVariant} style={styles.tabular} maxFontSizeMultiplier={1.1}>
+          <T size={11} weight={400} color={md3.onSurfaceVariant} style={styles.tabular} maxFontSizeMultiplier={1.1}>
             {isRev ? formatCompactInr(Math.round(scaleMax / 2)) : `${Math.round(scaleMax / 2)}`}
           </T>
-          <T size={10.5} weight={500} color={md3.onSurfaceVariant} style={styles.tabular} maxFontSizeMultiplier={1.1}>
+          <T size={11} weight={400} color={md3.onSurfaceVariant} style={styles.tabular} maxFontSizeMultiplier={1.1}>
             {'0'}
           </T>
         </View>
 
         <View style={styles.plotCanvas}>
-          {/* Subtle gridlines + average dashed rule via react-native-svg */}
           <View style={styles.svgLayer} pointerEvents="none">
             <Svg width="100%" height={CHART_HEIGHT}>
-              <Line x1="0" y1="1" x2="100%" y2="1" stroke={md3.outlineVariant} strokeWidth="1" />
-              <Line x1="0" y1={CHART_HEIGHT * 0.5} x2="100%" y2={CHART_HEIGHT * 0.5} stroke={md3.outlineVariant} strokeWidth="1" strokeOpacity="0.6" />
+              <Line x1="0" y1="1" x2="100%" y2="1" stroke={md3.outlineVariant} strokeWidth="1" strokeOpacity="0.65" />
+              <Line x1="0" y1={CHART_HEIGHT * 0.5} x2="100%" y2={CHART_HEIGHT * 0.5} stroke={md3.outlineVariant} strokeWidth="1" strokeOpacity="0.45" />
               <Line x1="0" y1={CHART_HEIGHT - 1} x2="100%" y2={CHART_HEIGHT - 1} stroke={md3.outlineVariant} strokeWidth="1" />
               <Line
                 x1="0"
@@ -160,14 +370,13 @@ export const TrendChart = memo(function TrendChart({
                 x2="100%"
                 y2={CHART_HEIGHT - (avgPctBottom / 100) * CHART_HEIGHT}
                 stroke={md3.primary}
-                strokeWidth="1.2"
+                strokeWidth="1.25"
                 strokeDasharray="4 4"
-                strokeOpacity="0.7"
+                strokeOpacity="0.55"
               />
             </Svg>
           </View>
 
-          {/* Interactive grouped columns (previous ghost bar + current period bar) */}
           <View style={styles.barsRow}>
             {data.map(d => {
               const cur = valueOf(d);
@@ -177,8 +386,8 @@ export const TrendChart = memo(function TrendChart({
               const isSelected = d.id === selected.id;
               const isPointPeak = d.id === peakItem.id;
               const isSparse = data.length <= 4;
-              const mainWidth = isSparse ? 26 : 14;
-              const ghostWidth = isSparse ? 10 : 6;
+              const mainWidth = isSparse ? 28 : 14;
+              const ghostWidth = isSparse ? 10 : 5;
               const a11yVal = isRev ? inr(cur) : `${cur} ${unitPlural}`;
 
               return (
@@ -189,7 +398,7 @@ export const TrendChart = memo(function TrendChart({
                   accessibilityState={{ selected: isSelected }}
                   accessibilityLabel={`${d.fullLabel}, ${a11yVal}${isPointPeak ? ', peak' : ''}. Tap to inspect.`}
                   style={({ pressed }) => [styles.barTouchCol, pressed && styles.pressedBar]}>
-                  <View style={styles.barPair}>
+                  <View style={[styles.barPair, isSelected && styles.barPairActive]}>
                     <View
                       style={[
                         styles.ghostBar,
@@ -200,20 +409,16 @@ export const TrendChart = memo(function TrendChart({
                         },
                       ]}
                     />
-                    <View style={styles.mainBarWrap}>
-                      {isPointPeak ? <View style={[styles.peakDot, { backgroundColor: isRev ? hh24Brand.amber : colors.good }]} /> : null}
-                      <View
-                        style={[
-                          styles.mainBar,
-                          {
-                            width: mainWidth,
-                            height: curH,
-                            backgroundColor: isSelected ? activeBarColor : inactiveBarColor,
-                          },
-                          isSelected && styles.mainBarSelected,
-                        ]}
-                      />
-                    </View>
+                    <View
+                      style={[
+                        styles.mainBar,
+                        {
+                          width: mainWidth,
+                          height: curH,
+                          backgroundColor: isSelected ? activeBarColor : idleBarColor,
+                        },
+                      ]}
+                    />
                   </View>
                 </Pressable>
               );
@@ -222,7 +427,7 @@ export const TrendChart = memo(function TrendChart({
         </View>
       </View>
 
-      {/* X-Axis Labels aligned under plot */}
+      {/* X-Axis Labels with signature underline notch on active datum */}
       <View style={styles.xAxisRow}>
         <View style={styles.xAxisSpacer} />
         <View style={styles.xAxisLabels}>
@@ -230,10 +435,11 @@ export const TrendChart = memo(function TrendChart({
             const isSelected = d.id === selected.id;
             return (
               <Pressable key={d.id} onPress={() => onSelect(d.id)} style={styles.xLabelCol} hitSlop={4}>
+                <View style={[styles.xNotch, isSelected && { backgroundColor: activeBarColor }]} />
                 <T
                   size={12}
-                  weight={isSelected ? 700 : 500}
-                  color={isSelected ? md3.primary : md3.onSurfaceVariant}
+                  weight={isSelected ? 600 : 400}
+                  color={isSelected ? md3.onSurface : md3.onSurfaceVariant}
                   numberOfLines={1}
                   maxFontSizeMultiplier={1.15}>
                   {d.label}
@@ -244,23 +450,23 @@ export const TrendChart = memo(function TrendChart({
         </View>
       </View>
 
-      {/* Calm Legend */}
-      <Row gap={14} style={styles.legendRow}>
+      {/* Quiet Single-Line Legend */}
+      <Row gap={16} style={styles.legendRow}>
         <Row gap={6}>
           <View style={[styles.legendSwatch, { backgroundColor: activeBarColor }]} />
-          <T size={11.5} color={md3.onSurfaceVariant}>
+          <T size={12} color={md3.onSurfaceVariant}>
             {tx('Current period')}
           </T>
         </Row>
         <Row gap={6}>
           <View style={[styles.legendSwatch, { backgroundColor: prevBarColor }]} />
-          <T size={11.5} color={md3.onSurfaceVariant}>
+          <T size={12} color={md3.onSurfaceVariant}>
             {tx(compareLabel.replace(/^vs /, 'Previous '))}
           </T>
         </Row>
         <Row gap={6}>
           <View style={[styles.legendDash, { borderColor: md3.primary }]} />
-          <T size={11.5} color={md3.onSurfaceVariant} style={styles.tabular}>
+          <T size={12} color={md3.onSurfaceVariant} style={styles.tabular}>
             {`${tx('Average')}: ${isRev ? formatCompactInr(avgValue) : avgValue}`}
           </T>
         </Row>
@@ -273,7 +479,7 @@ export const TrendChart = memo(function TrendChart({
 
 export const StackedShareBar = memo(function StackedShareBar({
   segments,
-  height = 10,
+  height = 8,
 }: {
   segments: { id: string; pct: number; color: string }[];
   height?: number;
@@ -301,7 +507,7 @@ export const StackedShareBar = memo(function StackedShareBar({
 export const QualityArc = memo(function QualityArc({
   score,
   tier,
-  size = 128,
+  size = 120,
 }: {
   score: number;
   tier: 'Top tier' | 'Strong' | 'Needs attention';
@@ -309,7 +515,7 @@ export const QualityArc = memo(function QualityArc({
 }) {
   const tx = useTx();
   const clamped = Math.max(0, Math.min(100, score));
-  const stroke = 11;
+  const stroke = 8;
   const r = (size - stroke) / 2;
   const circumference = 2 * Math.PI * r;
   const offset = circumference * (1 - clamped / 100);
@@ -328,7 +534,7 @@ export const QualityArc = memo(function QualityArc({
           cx={size / 2}
           cy={size / 2}
           r={r}
-          stroke={md3.surfaceContainerHighest}
+          stroke={md3.surfaceContainerHigh}
           strokeWidth={stroke}
           fill="none"
         />
@@ -348,10 +554,10 @@ export const QualityArc = memo(function QualityArc({
         />
       </Svg>
       <View style={styles.arcCenter}>
-        <T size={32} weight={800} color={md3.onSurface} style={styles.tabular} maxFontSizeMultiplier={1.15}>
+        <T size={30} weight={600} color={md3.onSurface} style={styles.tabular} maxFontSizeMultiplier={1.15}>
           {String(clamped)}
         </T>
-        <T size={11.5} weight={600} color={md3.onSurfaceVariant} maxFontSizeMultiplier={1.1}>
+        <T size={11.5} weight={400} color={md3.onSurfaceVariant} maxFontSizeMultiplier={1.1}>
           {tx('out of 100')}
         </T>
       </View>
@@ -371,6 +577,7 @@ export const PeakHoursMatrix = memo(function PeakHoursMatrix({
   avgUnitLabel: string;
 }) {
   const tx = useTx();
+  const dark = isDark();
   const maxSlot = slots.reduce((best, s) => (s.sharePct > best.sharePct ? s : best), slots[0]!);
   const [activeId, setActiveId] = useState<string>(maxSlot.id);
   const selected = slots.find(s => s.id === activeId) ?? maxSlot;
@@ -381,13 +588,14 @@ export const PeakHoursMatrix = memo(function PeakHoursMatrix({
       <View style={styles.peakCols}>
         {slots.map(slot => {
           const isSelected = slot.id === selected.id;
-          const heightPct = Math.max(18, Math.round((slot.sharePct / maxShare) * 100));
-          const barBg =
+          const heightPct = Math.max(14, Math.round((slot.sharePct / maxShare) * 100));
+          const idleColor =
             slot.level === 'peak'
-              ? md3.primary
+              ? dark ? '#1C4B5C' : '#BBDDE9'
               : slot.level === 'steady'
-              ? hh24Brand.aqua
-              : md3.surfaceContainerHighest;
+              ? dark ? '#1A3E3C' : '#CBECE8'
+              : md3.surfaceContainerHigh;
+          const fillBg = isSelected ? md3.primary : idleColor;
 
           return (
             <Pressable
@@ -398,8 +606,8 @@ export const PeakHoursMatrix = memo(function PeakHoursMatrix({
               accessibilityLabel={`${slot.label}, ${slot.sharePct}% share, ${slot.level}`}
               style={({ pressed }) => [styles.peakCol, pressed && styles.pressedBar]}>
               <T
-                size={11}
-                weight={isSelected ? 700 : 500}
+                size={11.5}
+                weight={isSelected ? 600 : 400}
                 color={isSelected ? md3.primary : md3.onSurfaceVariant}
                 style={styles.tabular}>
                 {`${slot.sharePct}%`}
@@ -410,16 +618,15 @@ export const PeakHoursMatrix = memo(function PeakHoursMatrix({
                     styles.peakFill,
                     {
                       height: `${heightPct}%`,
-                      backgroundColor: barBg,
-                      opacity: isSelected ? 1 : 0.72,
+                      backgroundColor: fillBg,
                     },
-                    isSelected && styles.peakFillSelected,
                   ]}
                 />
               </View>
+              <View style={[styles.xNotch, isSelected && styles.peakNotchOn]} />
               <T
                 size={11.5}
-                weight={isSelected ? 700 : 500}
+                weight={isSelected ? 600 : 400}
                 color={isSelected ? md3.onSurface : md3.onSurfaceVariant}
                 numberOfLines={1}>
                 {slot.shortLabel}
@@ -431,10 +638,10 @@ export const PeakHoursMatrix = memo(function PeakHoursMatrix({
 
       <View style={styles.peakReadout}>
         <Row gap={8}>
-          <T size={13.5} weight={700} color={md3.onSurface} style={styles.fill}>
+          <T size={13.5} weight={600} color={md3.onSurface} style={styles.fill}>
             {`${selected.label} · ${tx(selected.level === 'peak' ? 'Peak window' : selected.level === 'steady' ? 'Steady demand' : 'Quiet window')}`}
           </T>
-          <T size={12.5} weight={700} color={md3.primary} style={styles.tabular}>
+          <T size={12.5} weight={600} color={md3.primary} style={styles.tabular}>
             {`~${selected.avgOrders} ${tx(unitPlural)} / ${tx(avgUnitLabel)}`}
           </T>
         </Row>
@@ -457,8 +664,8 @@ export const RatingDistribution = memo(function RatingDistribution({
     <View style={styles.ratingList}>
       {rows.map(row => (
         <Row key={row.stars} gap={8} style={styles.ratingRow}>
-          <Row gap={3} style={styles.starCol}>
-            <T size={12.5} weight={600} color={md3.onSurface} style={styles.tabular}>
+          <Row gap={4} style={styles.starCol}>
+            <T size={12.5} weight={500} color={md3.onSurface} style={styles.tabular}>
               {String(row.stars)}
             </T>
             <Star size={12} color={hh24Brand.amber} fill={hh24Brand.amber} strokeWidth={1.6} />
@@ -474,7 +681,7 @@ export const RatingDistribution = memo(function RatingDistribution({
               ]}
             />
           </View>
-          <T size={12} weight={600} color={md3.onSurfaceVariant} style={[styles.ratingCount, styles.tabular]}>
+          <T size={12} weight={500} color={md3.onSurfaceVariant} style={[styles.ratingCount, styles.tabular]}>
             {String(row.count)}
           </T>
         </Row>
@@ -541,9 +748,10 @@ export const ExportSheet = memo(function ExportSheet({
       <View style={[styles.modalBackdrop, isExpanded && styles.modalCenter]}>
         <Pressable style={styles.modalDismiss} onPress={onClose} accessibilityLabel={tx('Close export sheet')} />
         <View style={[styles.sheetCard, isExpanded && styles.sheetDialog]}>
-          <Row gap={10}>
+          {!isExpanded ? <View style={styles.sheetHandle} /> : null}
+          <Row gap={12}>
             <View style={styles.fill}>
-              <T size={18} weight={700} color={md3.onSurface} accessibilityRole="header">
+              <T size={18} weight={600} color={md3.onSurface} accessibilityRole="header">
                 {tx('Export insights report')}
               </T>
               <T size={12.5} color={md3.onSurfaceVariant}>
@@ -555,13 +763,13 @@ export const ExportSheet = memo(function ExportSheet({
               accessibilityRole="button"
               accessibilityLabel={tx('Close')}
               style={({ pressed }) => [styles.closeBtn, pressed && styles.pressedBar]}>
-              <X size={20} color={md3.onSurface} />
+              <X size={18} color={md3.onSurface} strokeWidth={1.8} />
             </Pressable>
           </Row>
 
           {/* Format Picker */}
           <View style={styles.sheetGroup}>
-            <T size={12.5} weight={700} color={md3.onSurfaceVariant}>
+            <T size={12.5} weight={500} color={md3.onSurfaceVariant}>
               {tx('File format')}
             </T>
             <Row gap={8}>
@@ -579,11 +787,11 @@ export const ExportSheet = memo(function ExportSheet({
                       active && styles.formatOptionOn,
                       pressed && styles.pressedBar,
                     ]}>
-                    <Icon size={18} color={active ? md3.onPrimaryContainer : md3.onSurfaceVariant} strokeWidth={2} />
-                    <T size={12.5} weight={700} color={active ? md3.onPrimaryContainer : md3.onSurface} numberOfLines={1}>
+                    <Icon size={18} color={active ? md3.primary : md3.onSurfaceVariant} strokeWidth={1.8} />
+                    <T size={13} weight={600} color={active ? md3.onPrimaryContainer : md3.onSurface} numberOfLines={1}>
                       {opt.label}
                     </T>
-                    <T size={11} color={active ? md3.onPrimaryContainer : md3.onSurfaceVariant} numberOfLines={1}>
+                    <T size={11.5} color={active ? md3.onPrimaryContainer : md3.onSurfaceVariant} numberOfLines={1}>
                       {opt.hint}
                     </T>
                   </Pressable>
@@ -594,7 +802,7 @@ export const ExportSheet = memo(function ExportSheet({
 
           {/* Section Checkboxes */}
           <View style={styles.sheetGroup}>
-            <T size={12.5} weight={700} color={md3.onSurfaceVariant}>
+            <T size={12.5} weight={500} color={md3.onSurfaceVariant}>
               {tx('Include sections')}
             </T>
             <View style={styles.checkList}>
@@ -612,9 +820,9 @@ export const ExportSheet = memo(function ExportSheet({
                       pressed && styles.pressedBar,
                     ]}>
                     <View style={[styles.checkBox, checked && styles.checkBoxOn]}>
-                      {checked ? <Check size={13} color={md3.onPrimary} strokeWidth={3} /> : null}
+                      {checked ? <Check size={12} color={md3.onPrimary} strokeWidth={2.5} /> : null}
                     </View>
-                    <T size={13.5} weight={500} color={md3.onSurface} style={styles.fill}>
+                    <T size={13.5} weight={400} color={md3.onSurface} style={styles.fill}>
                       {sec.label}
                     </T>
                   </Pressable>
@@ -625,22 +833,22 @@ export const ExportSheet = memo(function ExportSheet({
 
           {/* File Preview */}
           <View style={styles.filePreview}>
-            <FileSpreadsheet size={16} color={md3.primary} />
-            <T size={12} weight={600} color={md3.onSurface} style={styles.fill} numberOfLines={1}>
+            <FileSpreadsheet size={16} color={md3.onSurfaceVariant} strokeWidth={1.8} />
+            <T size={12.5} weight={500} color={md3.onSurface} style={styles.fill} numberOfLines={1}>
               {fileName}
             </T>
-            <T size={11.5} color={md3.onSurfaceVariant}>
+            <T size={12} color={md3.onSurfaceVariant} style={styles.tabular}>
               {`${activeIds.length} ${tx(activeIds.length === 1 ? 'section' : 'sections')}`}
             </T>
           </View>
 
           {/* Action Buttons */}
-          <Row gap={10}>
+          <Row gap={12}>
             <Pressable
               onPress={onClose}
               accessibilityRole="button"
               style={({ pressed }) => [styles.cancelPill, pressed && styles.pressedBar]}>
-              <T size={14} weight={600} color={md3.onSurface}>
+              <T size={14} weight={500} color={md3.onSurface}>
                 {tx('Cancel')}
               </T>
             </Pressable>
@@ -654,8 +862,8 @@ export const ExportSheet = memo(function ExportSheet({
                 activeIds.length === 0 && styles.btnDisabled,
                 pressed && styles.pressedBar,
               ]}>
-              <Download size={17} color={md3.onPrimary} strokeWidth={2.2} />
-              <T size={14} weight={700} color={md3.onPrimary}>
+              <Download size={16} color={md3.onPrimary} strokeWidth={2} />
+              <T size={14} weight={600} color={md3.onPrimary}>
                 {tx('Download report')}
               </T>
             </Pressable>
@@ -670,14 +878,84 @@ const styles = themed(() => ({
   fill: { flex: 1, minWidth: 0 },
   tabular: { fontVariant: ['tabular-nums'] },
   pressedBar: { opacity: 0.78 },
+  pressedCard: { opacity: 0.92, transform: [{ scale: 0.99 }] },
   btnDisabled: { opacity: 0.4 },
 
   deltaPill: {
     paddingHorizontal: 8,
-    paddingVertical: 3,
+    paddingVertical: 2,
     borderRadius: md3Shape.full,
     borderCurve: 'continuous',
     alignSelf: 'flex-start',
+  },
+
+  // PracticeInsightsPreview (Dashboard Today card)
+  previewCard: {
+    backgroundColor: md3.surfaceContainerLowest,
+    borderRadius: md3Shape.largeIncreased,
+    borderCurve: 'continuous',
+    borderWidth: 1,
+    borderColor: md3.outlineVariant,
+    padding: md3Space.md,
+    gap: md3Space.md,
+    ...md3Elevation.level1,
+  },
+  previewTop: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    gap: md3Space.md,
+  },
+  previewLeft: {
+    flex: 1,
+    minWidth: 0,
+    gap: 4,
+  },
+  previewEyebrowRow: {
+    alignItems: 'center',
+  },
+  previewValRow: {
+    alignItems: 'center',
+    flexWrap: 'wrap',
+  },
+  previewChartBox: {
+    alignItems: 'center',
+    gap: 4,
+  },
+  previewDays: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+  },
+  previewDayText: {
+    width: 14,
+    textAlign: 'center',
+  },
+  previewStats: {
+    flexDirection: 'row',
+    borderTopWidth: 1,
+    borderTopColor: md3.outlineVariant,
+    paddingTop: md3Space.sm,
+  },
+  previewStatCell: {
+    flex: 1,
+    minWidth: 0,
+    gap: 2,
+    paddingHorizontal: md3Space.xs,
+  },
+  previewStatDivider: {
+    borderLeftWidth: 1,
+    borderLeftColor: md3.outlineVariant,
+  },
+  previewStatValRow: {
+    alignItems: 'center',
+  },
+  previewFoot: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: md3Space.xs,
+    borderRadius: md3Shape.medium,
+    borderCurve: 'continuous',
+    paddingHorizontal: md3Space.sm,
+    paddingVertical: 10,
   },
 
   // TrendChart
@@ -686,25 +964,29 @@ const styles = themed(() => ({
     flexDirection: 'row',
     alignItems: 'center',
     gap: md3Space.sm,
-    backgroundColor: md3.surfaceContainerLow,
-    borderRadius: md3Shape.medium,
-    borderCurve: 'continuous',
-    paddingHorizontal: md3Space.sm,
-    paddingVertical: 10,
+    borderTopWidth: 1,
+    borderTopColor: md3.outlineVariant,
+    paddingTop: md3Space.sm,
   },
-  inspectorRight: { alignItems: 'flex-end', gap: 3 },
-  peakBadge: {
+  inspectorTitleRow: { alignItems: 'center' },
+  inspectorDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+  },
+  inspectorRight: { alignItems: 'flex-end', gap: 4 },
+  peakTag: {
     backgroundColor: md3.secondaryContainer,
-    paddingHorizontal: 7,
-    paddingVertical: 1,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
     borderRadius: md3Shape.full,
     borderCurve: 'continuous',
   },
   plotOuter: {
     flexDirection: 'row',
-    gap: 8,
+    gap: md3Space.xs,
     alignItems: 'stretch',
-    paddingTop: 6,
+    paddingTop: md3Space.xs,
   },
   yAxis: {
     width: 44,
@@ -741,37 +1023,46 @@ const styles = themed(() => ({
     flexDirection: 'row',
     alignItems: 'flex-end',
     gap: 2,
+    opacity: 0.92,
+  },
+  barPairActive: {
+    opacity: 1,
   },
   ghostBar: {
-    borderTopLeftRadius: 4,
-    borderTopRightRadius: 4,
-    borderBottomLeftRadius: 2,
-    borderBottomRightRadius: 2,
+    borderTopLeftRadius: 3,
+    borderTopRightRadius: 3,
+    borderBottomLeftRadius: 1,
+    borderBottomRightRadius: 1,
   },
-  mainBarWrap: { alignItems: 'center', gap: 4 },
-  peakDot: { width: 6, height: 6, borderRadius: 3 },
   mainBar: {
     borderTopLeftRadius: 6,
     borderTopRightRadius: 6,
-    borderBottomLeftRadius: 2,
-    borderBottomRightRadius: 2,
+    borderBottomLeftRadius: 1,
+    borderBottomRightRadius: 1,
   },
-  mainBarSelected: {
-    borderWidth: 1.5,
-    borderColor: md3.onSurface,
-  },
-  xAxisRow: { flexDirection: 'row', gap: 8, marginTop: -4 },
+  xAxisRow: { flexDirection: 'row', gap: md3Space.xs, marginTop: -4 },
   xAxisSpacer: { width: 44 },
   xAxisLabels: { flex: 1, flexDirection: 'row', gap: 4 },
-  xLabelCol: { flex: 1, alignItems: 'center', paddingVertical: 4 },
-  legendRow: { flexWrap: 'wrap', paddingTop: 2 },
-  legendSwatch: { width: 10, height: 10, borderRadius: 3 },
-  legendDash: { width: 14, borderTopWidth: 2, borderStyle: 'dashed' },
+  xLabelCol: { flex: 1, alignItems: 'center', gap: 4, paddingVertical: 2 },
+  xNotch: {
+    width: 16,
+    height: 2,
+    borderRadius: 1,
+    backgroundColor: 'transparent',
+  },
+  legendRow: {
+    flexWrap: 'wrap',
+    paddingTop: md3Space.xs,
+    borderTopWidth: 1,
+    borderTopColor: md3.outlineVariant,
+  },
+  legendSwatch: { width: 8, height: 8, borderRadius: 2 },
+  legendDash: { width: 14, borderTopWidth: 1.5, borderStyle: 'dashed' },
 
   // Stacked Share Bar
   shareTrack: {
     flexDirection: 'row',
-    gap: 3,
+    gap: 2,
     borderRadius: md3Shape.full,
     overflow: 'hidden',
     backgroundColor: md3.surfaceContainerHigh,
@@ -783,45 +1074,52 @@ const styles = themed(() => ({
   arcCenter: { position: 'absolute', alignItems: 'center', justifyContent: 'center' },
 
   // Peak Hours Matrix
-  peakWrap: { gap: md3Space.sm },
-  peakCols: { flexDirection: 'row', gap: 6, alignItems: 'flex-end' },
+  peakWrap: { gap: md3Space.md },
+  peakCols: {
+    flexDirection: 'row',
+    gap: md3Space.xs,
+    alignItems: 'flex-end',
+    paddingTop: md3Space.xs,
+    borderBottomWidth: 1,
+    borderBottomColor: md3.outlineVariant,
+    paddingBottom: md3Space.xs,
+  },
   peakCol: { flex: 1, alignItems: 'center', gap: 6 },
   peakTrack: {
     width: '100%',
-    maxWidth: 44,
-    height: 92,
-    borderRadius: md3Shape.small,
-    backgroundColor: md3.surfaceContainerLow,
+    maxWidth: 40,
+    height: 100,
     justifyContent: 'flex-end',
-    overflow: 'hidden',
+    alignItems: 'center',
   },
   peakFill: {
-    width: '100%',
-    borderTopLeftRadius: md3Shape.small,
-    borderTopRightRadius: md3Shape.small,
+    width: '78%',
+    borderTopLeftRadius: 6,
+    borderTopRightRadius: 6,
+    borderBottomLeftRadius: 2,
+    borderBottomRightRadius: 2,
   },
-  peakFillSelected: {
-    borderWidth: 1.5,
-    borderColor: md3.onSurface,
+  peakNotchOn: {
+    backgroundColor: md3.primary,
   },
   peakReadout: {
     backgroundColor: md3.surfaceContainerLow,
     borderRadius: md3Shape.medium,
     borderCurve: 'continuous',
     paddingHorizontal: md3Space.sm,
-    paddingVertical: 10,
-    gap: 3,
+    paddingVertical: md3Space.sm,
+    gap: 4,
   },
 
   // Rating distribution
-  ratingList: { gap: 8 },
+  ratingList: { gap: md3Space.xs },
   ratingRow: { alignItems: 'center' },
   starCol: { width: 32, alignItems: 'center' },
   ratingTrack: {
     flex: 1,
-    height: 8,
+    height: 6,
     borderRadius: md3Shape.full,
-    backgroundColor: md3.surfaceContainerHighest,
+    backgroundColor: md3.surfaceContainerHigh,
     overflow: 'hidden',
   },
   ratingFill: { height: '100%', borderRadius: md3Shape.full },
@@ -830,33 +1128,45 @@ const styles = themed(() => ({
   // Export Modal Sheet
   modalBackdrop: {
     flex: 1,
-    backgroundColor: 'rgba(15, 23, 42, 0.48)',
+    backgroundColor: 'rgba(15, 23, 42, 0.45)',
     justifyContent: 'flex-end',
   },
-  modalCenter: { justifyContent: 'center', alignItems: 'center', padding: md3Space.lg },
+  modalCenter: { justifyContent: 'center', alignItems: 'center', padding: md3Space.xl },
   modalDismiss: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 },
   sheetCard: {
     backgroundColor: md3.surfaceContainerLowest,
     borderTopLeftRadius: md3Shape.extraLarge,
     borderTopRightRadius: md3Shape.extraLarge,
     borderCurve: 'continuous',
-    padding: md3Space.lg,
+    paddingHorizontal: md3Space.lg,
+    paddingTop: md3Space.sm,
+    paddingBottom: md3Space.xl,
     gap: md3Space.md,
+    boxShadow: '0 -8px 28px rgba(0, 0, 0, 0.16)',
   },
   sheetDialog: {
     width: '100%',
     maxWidth: 460,
     borderRadius: md3Shape.extraLarge,
+    paddingTop: md3Space.lg,
+  },
+  sheetHandle: {
+    alignSelf: 'center',
+    width: 36,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: md3.outlineVariant,
+    marginBottom: 4,
   },
   closeBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     backgroundColor: md3.surfaceContainerLow,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  sheetGroup: { gap: 8 },
+  sheetGroup: { gap: md3Space.xs },
   formatOption: {
     flex: 1,
     borderRadius: md3Shape.medium,
@@ -864,9 +1174,9 @@ const styles = themed(() => ({
     borderWidth: 1,
     borderColor: md3.outlineVariant,
     backgroundColor: md3.surfaceContainerLow,
-    paddingHorizontal: 10,
-    paddingVertical: 11,
-    gap: 3,
+    paddingHorizontal: md3Space.sm,
+    paddingVertical: md3Space.sm,
+    gap: 4,
     alignItems: 'flex-start',
   },
   formatOptionOn: {
@@ -883,8 +1193,8 @@ const styles = themed(() => ({
   checkRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
-    minHeight: 46,
+    gap: md3Space.sm,
+    minHeight: 48,
     paddingHorizontal: md3Space.sm,
     backgroundColor: md3.surfaceContainerLowest,
   },
@@ -905,15 +1215,15 @@ const styles = themed(() => ({
   filePreview: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: md3Space.xs,
     backgroundColor: md3.surfaceContainerLow,
     borderRadius: md3Shape.medium,
     paddingHorizontal: md3Space.sm,
-    paddingVertical: 10,
+    paddingVertical: 12,
   },
   cancelPill: {
-    minHeight: 46,
-    paddingHorizontal: md3Space.md,
+    minHeight: 48,
+    paddingHorizontal: md3Space.lg,
     borderRadius: md3Shape.full,
     borderWidth: 1,
     borderColor: md3.outlineVariant,
@@ -922,9 +1232,9 @@ const styles = themed(() => ({
   },
   confirmPill: {
     flex: 1,
-    minHeight: 46,
+    minHeight: 48,
     flexDirection: 'row',
-    gap: 8,
+    gap: md3Space.xs,
     borderRadius: md3Shape.full,
     backgroundColor: md3.primary,
     alignItems: 'center',
