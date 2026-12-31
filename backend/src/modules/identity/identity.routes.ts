@@ -18,6 +18,12 @@ import {
   requirePermission,
   setSessionCookie,
 } from './auth.middleware.js';
+import { Booking } from '../bookings/bookings.model.js';
+import { Job } from '../jobs/jobs.model.js';
+import { PatientAddress, PatientProfile } from '../patients/patients.model.js';
+import { ProviderOrg, Vehicle } from '../providers/providers.model.js';
+import { DocumentSubmission } from '../providers/verification.model.js';
+import { AmbulanceTrip, SosIncident } from '../services/services.model.js';
 import { Account, DeviceToken, OrgMembership, Session } from './identity.model.js';
 import {
   authenticateWithCredentials,
@@ -557,6 +563,302 @@ const listAccountsByContextSchema = {
   query: paginationQuerySchema,
 };
 
+type AccountSummaryInput = {
+  _id: { toString(): string };
+  context: 'patient' | 'partner' | 'rider' | 'admin';
+  phone?: string | null;
+  email?: string | null;
+  username?: string | null;
+  displayName: string;
+  status: 'active' | 'suspended' | 'deactivated';
+  staffRole?: string | null;
+  permissions?: string[];
+  deactivationReason?: string;
+  createdAt?: Date | null;
+  updatedAt?: Date | null;
+};
+
+export function summarizeAdminUsers(
+  accounts: AccountSummaryInput[],
+  related: {
+    profiles: Array<{
+      accountId?: { toString(): string } | null;
+      createdByAccountId?: { toString(): string } | null;
+      kind: string;
+      gender?: string | null;
+      dob?: string | null;
+      bloodGroup?: string | null;
+      emergencyContact?: { name?: string | null; phone?: string | null; relation?: string | null } | null;
+    }>;
+    addresses: Array<{ ownerAccountId: { toString(): string }; city: string; state: string }>;
+    bookings: Array<{
+      bookerAccountId: { toString(): string };
+      status: string;
+      amounts?: { totalMinor?: number } | null;
+      createdAt?: Date | null;
+    }>;
+    sosIncidents: Array<{ createdByAccountId: { toString(): string }; status: string }>;
+  },
+) {
+  const selfProfileByAcc = new Map<string, (typeof related.profiles)[number]>();
+  const familyCountByAcc = new Map<string, number>();
+  for (const p of related.profiles) {
+    if (p.kind === 'self' && p.accountId) {
+      selfProfileByAcc.set(p.accountId.toString(), p);
+    } else if (p.kind !== 'self' && p.createdByAccountId) {
+      const k = p.createdByAccountId.toString();
+      familyCountByAcc.set(k, (familyCountByAcc.get(k) ?? 0) + 1);
+    }
+  }
+
+  const addressByAcc = new Map<string, { count: number; locations: Set<string> }>();
+  for (const a of related.addresses) {
+    const k = a.ownerAccountId.toString();
+    let entry = addressByAcc.get(k);
+    if (!entry) {
+      entry = { count: 0, locations: new Set() };
+      addressByAcc.set(k, entry);
+    }
+    entry.count += 1;
+    const loc = [a.city, a.state].map(s => s.trim()).filter(Boolean).join(', ');
+    if (loc) entry.locations.add(loc);
+  }
+
+  const bookingByAcc = new Map<
+    string,
+    { total: number; active: number; completed: number; cancelled: number; totalSpentMinor: number; lastBookingAt: number }
+  >();
+  for (const b of related.bookings) {
+    const k = b.bookerAccountId.toString();
+    let entry = bookingByAcc.get(k);
+    if (!entry) {
+      entry = { total: 0, active: 0, completed: 0, cancelled: 0, totalSpentMinor: 0, lastBookingAt: 0 };
+      bookingByAcc.set(k, entry);
+    }
+    entry.total += 1;
+    if (b.status === 'confirmed' || b.status === 'in_progress') entry.active += 1;
+    else if (b.status === 'completed') entry.completed += 1;
+    else if (b.status === 'cancelled') entry.cancelled += 1;
+    if (b.status !== 'cancelled') entry.totalSpentMinor += b.amounts?.totalMinor ?? 0;
+    const ts = b.createdAt ? b.createdAt.getTime() : 0;
+    if (ts > entry.lastBookingAt) entry.lastBookingAt = ts;
+  }
+
+  const sosByAcc = new Map<string, { total: number; open: number }>();
+  for (const s of related.sosIncidents) {
+    const k = s.createdByAccountId.toString();
+    let entry = sosByAcc.get(k);
+    if (!entry) {
+      entry = { total: 0, open: 0 };
+      sosByAcc.set(k, entry);
+    }
+    entry.total += 1;
+    if (s.status === 'open' || s.status === 'acknowledged') entry.open += 1;
+  }
+
+  return accounts.map(acc => {
+    const id = acc._id.toString();
+    const self = selfProfileByAcc.get(id);
+    const addr = addressByAcc.get(id);
+    const bk = bookingByAcc.get(id);
+    const sos = sosByAcc.get(id);
+    const hasEmergency = Boolean(self?.emergencyContact?.phone?.trim() || self?.emergencyContact?.name?.trim());
+
+    return {
+      id,
+      context: acc.context,
+      phone: acc.phone ?? null,
+      email: acc.email ?? null,
+      username: acc.username ?? null,
+      displayName: acc.displayName,
+      status: acc.status,
+      ...(acc.staffRole ? { staffRole: acc.staffRole } : {}),
+      permissions: acc.permissions ?? [],
+      deactivationReason: acc.deactivationReason ?? '',
+      createdAt: acc.createdAt ? acc.createdAt.toISOString() : null,
+      updatedAt: acc.updatedAt ? acc.updatedAt.toISOString() : null,
+      profile: self
+        ? {
+            gender: self.gender ?? null,
+            dob: self.dob ?? null,
+            bloodGroup: self.bloodGroup ?? null,
+            hasEmergencyContact: hasEmergency,
+          }
+        : null,
+      familyMemberCount: familyCountByAcc.get(id) ?? 0,
+      addressSummary: {
+        count: addr?.count ?? 0,
+        locations: addr ? [...addr.locations] : [],
+      },
+      bookingSummary: {
+        total: bk?.total ?? 0,
+        active: bk?.active ?? 0,
+        completed: bk?.completed ?? 0,
+        cancelled: bk?.cancelled ?? 0,
+        totalSpentMinor: bk?.totalSpentMinor ?? 0,
+        lastBookingAt: bk && bk.lastBookingAt > 0 ? new Date(bk.lastBookingAt).toISOString() : null,
+      },
+      sosSummary: sos ?? { total: 0, open: 0 },
+    };
+  });
+}
+
+export function summarizeAdminRiders(
+  accounts: AccountSummaryInput[],
+  related: {
+    memberships: Array<{
+      accountId: { toString(): string };
+      organizationId: { toString(): string };
+      role: string;
+      status: string;
+      branchIds?: Array<{ toString(): string }>;
+    }>;
+    orgs: Array<{ _id: { toString(): string }; displayName: string; legalName: string }>;
+    vehicles: Array<{
+      _id: { toString(): string };
+      assignedDriverAccountId?: { toString(): string } | null;
+      registrationNumber: string;
+      vehicleType: string;
+      verificationStatus: string;
+      active: boolean;
+      suspended: boolean;
+    }>;
+    jobs: Array<{
+      assignedWorkerId?: { toString(): string } | null;
+      status: string;
+      codCollectedMinor?: number;
+      createdAt?: Date | null;
+    }>;
+    trips: Array<{ driverAccountId?: { toString(): string } | null; status: string }>;
+    docs: Array<{ subjectId: { toString(): string }; reviewStatus: string }>;
+  },
+) {
+  const orgById = new Map(related.orgs.map(o => [o._id.toString(), o]));
+
+  const membershipsByAcc = new Map<
+    string,
+    Array<{ organizationId: string; orgName: string; role: string; status: string; branchCount: number }>
+  >();
+  for (const m of related.memberships) {
+    const k = m.accountId.toString();
+    const orgId = m.organizationId.toString();
+    const org = orgById.get(orgId);
+    const list = membershipsByAcc.get(k) ?? [];
+    list.push({
+      organizationId: orgId,
+      orgName: org?.displayName || org?.legalName || `#${orgId.slice(-6)}`,
+      role: m.role,
+      status: m.status,
+      branchCount: m.branchIds?.length ?? 0,
+    });
+    membershipsByAcc.set(k, list);
+  }
+
+  const vehiclesByAcc = new Map<
+    string,
+    Array<{
+      id: string;
+      registrationNumber: string;
+      vehicleType: string;
+      verificationStatus: string;
+      active: boolean;
+      suspended: boolean;
+    }>
+  >();
+  for (const v of related.vehicles) {
+    if (!v.assignedDriverAccountId) continue;
+    const k = v.assignedDriverAccountId.toString();
+    const list = vehiclesByAcc.get(k) ?? [];
+    list.push({
+      id: v._id.toString(),
+      registrationNumber: v.registrationNumber,
+      vehicleType: v.vehicleType,
+      verificationStatus: v.verificationStatus,
+      active: v.active,
+      suspended: v.suspended,
+    });
+    vehiclesByAcc.set(k, list);
+  }
+
+  const jobByAcc = new Map<
+    string,
+    { total: number; active: number; completed: number; codCollectedMinor: number; lastJobAt: number }
+  >();
+  for (const j of related.jobs) {
+    if (!j.assignedWorkerId) continue;
+    const k = j.assignedWorkerId.toString();
+    let entry = jobByAcc.get(k);
+    if (!entry) {
+      entry = { total: 0, active: 0, completed: 0, codCollectedMinor: 0, lastJobAt: 0 };
+      jobByAcc.set(k, entry);
+    }
+    entry.total += 1;
+    if (j.status === 'offered' || j.status === 'accepted' || j.status === 'in_progress') entry.active += 1;
+    else if (j.status === 'completed') entry.completed += 1;
+    entry.codCollectedMinor += j.codCollectedMinor ?? 0;
+    const ts = j.createdAt ? j.createdAt.getTime() : 0;
+    if (ts > entry.lastJobAt) entry.lastJobAt = ts;
+  }
+
+  const tripByAcc = new Map<string, { total: number; active: number; completed: number }>();
+  for (const t of related.trips) {
+    if (!t.driverAccountId) continue;
+    const k = t.driverAccountId.toString();
+    let entry = tripByAcc.get(k);
+    if (!entry) {
+      entry = { total: 0, active: 0, completed: 0 };
+      tripByAcc.set(k, entry);
+    }
+    entry.total += 1;
+    if (t.status === 'completed') entry.completed += 1;
+    else if (t.status !== 'no_supply' && t.status !== 'cancelled') entry.active += 1;
+  }
+
+  const docsByAcc = new Map<string, { total: number; approved: number; pending: number; rejected: number }>();
+  for (const d of related.docs) {
+    const k = d.subjectId.toString();
+    let entry = docsByAcc.get(k);
+    if (!entry) {
+      entry = { total: 0, approved: 0, pending: 0, rejected: 0 };
+      docsByAcc.set(k, entry);
+    }
+    entry.total += 1;
+    if (d.reviewStatus === 'approved') entry.approved += 1;
+    else if (d.reviewStatus === 'rejected') entry.rejected += 1;
+    else entry.pending += 1;
+  }
+
+  return accounts.map(acc => {
+    const id = acc._id.toString();
+    const job = jobByAcc.get(id);
+    return {
+      id,
+      context: acc.context,
+      phone: acc.phone ?? null,
+      email: acc.email ?? null,
+      username: acc.username ?? null,
+      displayName: acc.displayName,
+      status: acc.status,
+      ...(acc.staffRole ? { staffRole: acc.staffRole } : {}),
+      permissions: acc.permissions ?? [],
+      deactivationReason: acc.deactivationReason ?? '',
+      createdAt: acc.createdAt ? acc.createdAt.toISOString() : null,
+      updatedAt: acc.updatedAt ? acc.updatedAt.toISOString() : null,
+      memberships: membershipsByAcc.get(id) ?? [],
+      vehicles: vehiclesByAcc.get(id) ?? [],
+      jobSummary: {
+        total: job?.total ?? 0,
+        active: job?.active ?? 0,
+        completed: job?.completed ?? 0,
+        codCollectedMinor: job?.codCollectedMinor ?? 0,
+        lastJobAt: job && job.lastJobAt > 0 ? new Date(job.lastJobAt).toISOString() : null,
+      },
+      tripSummary: tripByAcc.get(id) ?? { total: 0, active: 0, completed: 0 },
+      documentSummary: docsByAcc.get(id) ?? { total: 0, approved: 0, pending: 0, rejected: 0 },
+    };
+  });
+}
+
 router.get(
   '/admin/users',
   requireAuth(['admin']),
@@ -573,8 +875,32 @@ router.get(
       .limit(query.limit + 1)
       .lean();
     const page = buildCursorPage(rows, query.limit, row => row._id.toString());
+
+    if (page.items.length === 0) {
+      res.status(200).json({ items: [], nextCursor: page.nextCursor, hasMore: page.hasMore });
+      return;
+    }
+
+    const ids = page.items.map(r => r._id);
+    // Batch-fetch related records in one round-trip to avoid N+1 queries.
+    const [profiles, addresses, bookings, sosIncidents] = await Promise.all([
+      PatientProfile.find({
+        $or: [
+          { accountId: { $in: ids }, kind: 'self' },
+          { createdByAccountId: { $in: ids }, kind: { $ne: 'self' } },
+        ],
+      })
+        .select('accountId createdByAccountId kind gender dob bloodGroup emergencyContact')
+        .lean(),
+      PatientAddress.find({ ownerAccountId: { $in: ids } }).select('ownerAccountId city state').lean(),
+      Booking.find({ bookerAccountId: { $in: ids } })
+        .select('bookerAccountId status amounts.totalMinor createdAt')
+        .lean(),
+      SosIncident.find({ createdByAccountId: { $in: ids } }).select('createdByAccountId status').lean(),
+    ]);
+
     res.status(200).json({
-      items: page.items.map(toPublicAccount),
+      items: summarizeAdminUsers(page.items, { profiles, addresses, bookings, sosIncidents }),
       nextCursor: page.nextCursor,
       hasMore: page.hasMore,
     });
@@ -597,8 +923,37 @@ router.get(
       .limit(query.limit + 1)
       .lean();
     const page = buildCursorPage(rows, query.limit, row => row._id.toString());
+
+    if (page.items.length === 0) {
+      res.status(200).json({ items: [], nextCursor: page.nextCursor, hasMore: page.hasMore });
+      return;
+    }
+
+    const ids = page.items.map(r => r._id);
+    // Batch-fetch related records in one round-trip to avoid N+1 queries.
+    const [memberships, vehicles, jobs, trips, docs] = await Promise.all([
+      OrgMembership.find({ accountId: { $in: ids } })
+        .select('accountId organizationId role status branchIds')
+        .lean(),
+      Vehicle.find({ assignedDriverAccountId: { $in: ids } })
+        .select('assignedDriverAccountId registrationNumber vehicleType verificationStatus active suspended')
+        .lean(),
+      Job.find({ assignedWorkerId: { $in: ids } })
+        .select('assignedWorkerId status codCollectedMinor createdAt')
+        .lean(),
+      AmbulanceTrip.find({ driverAccountId: { $in: ids } }).select('driverAccountId status').lean(),
+      DocumentSubmission.find({ subjectType: 'person', subjectId: { $in: ids } })
+        .select('subjectId reviewStatus')
+        .lean(),
+    ]);
+
+    const orgIds = [...new Set(memberships.map(m => m.organizationId.toString()))];
+    const orgs = orgIds.length
+      ? await ProviderOrg.find({ _id: { $in: orgIds } }).select('displayName legalName').lean()
+      : [];
+
     res.status(200).json({
-      items: page.items.map(toPublicAccount),
+      items: summarizeAdminRiders(page.items, { memberships, orgs, vehicles, jobs, trips, docs }),
       nextCursor: page.nextCursor,
       hasMore: page.hasMore,
     });

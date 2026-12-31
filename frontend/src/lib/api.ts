@@ -447,6 +447,35 @@ export type AdminProviderOrgItem = {
   status: string;
   suspensionReason: string;
   version: number;
+  createdAt: string | null;
+  updatedAt: string | null;
+  owner: {
+    id: string;
+    displayName: string;
+    phone: string | null;
+    email: string | null;
+    status: string;
+  } | null;
+  branchSummary: {
+    count: number;
+    onlineCount: number;
+    suspendedCount: number;
+    locations: string[];
+  };
+  services: Array<{
+    category: string;
+    count: number;
+    approvedCount: number;
+    rejectedCount: number;
+    onlineCount: number;
+  }>;
+  documentSummary: {
+    total: number;
+    approved: number;
+    pending: number;
+    rejected: number;
+  };
+  vehicleCount: number;
 };
 
 export function fetchAdminProviders(
@@ -518,12 +547,80 @@ export type AdminSosItem = {
   closedAt: string | null;
 };
 
-export function fetchAdminUsers(signal?: AbortSignal): Promise<CursorListResponse<SessionAccount>> {
-  return apiFetch<CursorListResponse<SessionAccount>>('/api/v1/admin/users', { signal });
+export type AdminUserItem = SessionAccount & {
+  deactivationReason: string;
+  createdAt: string | null;
+  updatedAt: string | null;
+  profile: {
+    gender: string | null;
+    dob: string | null;
+    bloodGroup: string | null;
+    hasEmergencyContact: boolean;
+  } | null;
+  familyMemberCount: number;
+  addressSummary: {
+    count: number;
+    locations: string[];
+  };
+  bookingSummary: {
+    total: number;
+    active: number;
+    completed: number;
+    cancelled: number;
+    totalSpentMinor: number;
+    lastBookingAt: string | null;
+  };
+  sosSummary: {
+    total: number;
+    open: number;
+  };
+};
+
+export type AdminRiderItem = SessionAccount & {
+  deactivationReason: string;
+  createdAt: string | null;
+  updatedAt: string | null;
+  memberships: Array<{
+    organizationId: string;
+    orgName: string;
+    role: string;
+    status: string;
+    branchCount: number;
+  }>;
+  vehicles: Array<{
+    id: string;
+    registrationNumber: string;
+    vehicleType: string;
+    verificationStatus: string;
+    active: boolean;
+    suspended: boolean;
+  }>;
+  jobSummary: {
+    total: number;
+    active: number;
+    completed: number;
+    codCollectedMinor: number;
+    lastJobAt: string | null;
+  };
+  tripSummary: {
+    total: number;
+    active: number;
+    completed: number;
+  };
+  documentSummary: {
+    total: number;
+    approved: number;
+    pending: number;
+    rejected: number;
+  };
+};
+
+export function fetchAdminUsers(signal?: AbortSignal): Promise<CursorListResponse<AdminUserItem>> {
+  return apiFetch<CursorListResponse<AdminUserItem>>('/api/v1/admin/users', { signal });
 }
 
-export function fetchAdminRiders(signal?: AbortSignal): Promise<CursorListResponse<SessionAccount>> {
-  return apiFetch<CursorListResponse<SessionAccount>>('/api/v1/admin/riders', { signal });
+export function fetchAdminRiders(signal?: AbortSignal): Promise<CursorListResponse<AdminRiderItem>> {
+  return apiFetch<CursorListResponse<AdminRiderItem>>('/api/v1/admin/riders', { signal });
 }
 
 export function fetchAdminTrips(signal?: AbortSignal): Promise<{ items: AdminTripItem[] }> {
