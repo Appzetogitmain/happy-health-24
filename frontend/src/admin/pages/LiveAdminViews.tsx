@@ -21,13 +21,12 @@ import {
   fetchAdminObligations,
   fetchAdminPolicies,
   fetchAdminPrivacyRequests,
-  fetchAdminProviderDetail,
+  fetchAdminProviderFullDetail,
   fetchAdminProviders,
   fetchAdminReconciliation,
-  getAttachmentDownloadUrl,
   reviewAdminEnrollment,
   reviewAdminProvider,
-  type AdminProviderDetail,
+  type AdminProviderFullDetail,
   fetchAdminRiders,
   fetchAdminSos,
   fetchAdminStaff,
@@ -65,6 +64,7 @@ import {
   type SessionAccount,
 } from '../../lib/api';
 import { FilterBar, PageHeader, StatCard, StatusBadge, formatInr } from '../components/ui';
+import { PartnerFullDetailView } from './PartnerFullDetailView';
 
 function errMsg(err: unknown): string {
   return err instanceof ApiError ? `${err.message}${err.code ? ` (${err.code})` : ''}` : 'Request failed.';
@@ -795,7 +795,7 @@ export function LiveCatalogView() {
   );
 }
 
-export function LiveProvidersView() {
+export function LiveProvidersView({ mode = 'all' }: { mode?: 'all' | 'active' | 'pending' }) {
   const [items, setItems] = useState<AdminProviderOrgItem[]>([]);
   const [filter, setFilter] = useState<'all' | 'active' | 'pending_review'>('all');
   const [search, setSearch] = useState('');
@@ -805,7 +805,7 @@ export function LiveProvidersView() {
   const [branchFilter, setBranchFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all');
   const [sortBy, setSortBy] = useState<'newest' | 'oldest' | 'name_asc'>('newest');
-  const [selected, setSelected] = useState<AdminProviderDetail | null>(null);
+  const [selected, setSelected] = useState<AdminProviderFullDetail | null>(null);
   const [notes, setNotes] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -820,7 +820,7 @@ export function LiveProvidersView() {
     setError('');
     setMsg('');
     try {
-      setSelected(await fetchAdminProviderDetail(orgId));
+      setSelected(await fetchAdminProviderFullDetail(orgId));
     } catch (e) {
       setError(errMsg(e));
     }
@@ -874,18 +874,28 @@ export function LiveProvidersView() {
 
   const isPendingReview = (o: AdminProviderOrgItem) =>
     o.status === 'draft' ||
+    o.status === 'suspended' ||
     (o.documentSummary?.pending ?? 0) > 0 ||
     (o.services ?? []).some(s => s.approvedCount + s.rejectedCount < s.count);
 
-  const serviceOptions = [...new Set(items.flatMap(o => (o.services ?? []).map(s => s.category)))].sort();
-  const locationOptions = [...new Set(items.flatMap(o => o.branchSummary?.locations ?? []))].sort();
+  const baseItems =
+    mode === 'active'
+      ? items.filter(o => o.status === 'active')
+      : mode === 'pending'
+        ? items.filter(isPendingReview)
+        : items;
+
+  const serviceOptions = [...new Set(baseItems.flatMap(o => (o.services ?? []).map(s => s.category)))].sort();
+  const locationOptions = [...new Set(baseItems.flatMap(o => o.branchSummary?.locations ?? []))].sort();
   const query = search.trim().toLowerCase();
 
-  const visibleItems = items
+  const visibleItems = baseItems
     .filter(o => {
-      if (filter === 'active' && o.status !== 'active') return false;
-      if (filter === 'pending_review' && !isPendingReview(o)) return false;
-      if (statusFilter !== 'all' && o.status !== statusFilter) return false;
+      if (mode === 'all') {
+        if (filter === 'active' && o.status !== 'active') return false;
+        if (filter === 'pending_review' && !isPendingReview(o)) return false;
+      }
+      if (mode !== 'active' && statusFilter !== 'all' && o.status !== statusFilter) return false;
 
       if (serviceFilter === 'none' && (o.services?.length ?? 0) > 0) return false;
       if (serviceFilter !== 'all' && serviceFilter !== 'none' && !(o.services ?? []).some(s => s.category === serviceFilter)) {
@@ -936,13 +946,13 @@ export function LiveProvidersView() {
     });
 
   const hasActiveFilters =
-    filter !== 'all' ||
+    (mode === 'all' && filter !== 'all') ||
     Boolean(query) ||
     serviceFilter !== 'all' ||
     locationFilter !== 'all' ||
     docFilter !== 'all' ||
     branchFilter !== 'all' ||
-    statusFilter !== 'all' ||
+    (mode !== 'active' && statusFilter !== 'all') ||
     sortBy !== 'newest';
 
   const clearFilters = () => {
@@ -962,13 +972,22 @@ export function LiveProvidersView() {
     { key: 'pending_review', label: 'Pending review', count: items.filter(isPendingReview).length },
   ];
 
+  const pageTitle =
+    mode === 'active' ? 'Active partners' : mode === 'pending' ? 'Pending partners' : 'Partners directory';
+  const pageSubtitle =
+    mode === 'active'
+      ? 'Approved and live partner organizations'
+      : mode === 'pending'
+        ? 'Partners awaiting review, rejected/suspended, or with pending documents and services'
+        : 'Inspect partner profiles, documents, services, and approve or reject accounts';
+
   return (
     <div className="space-y-5">
       <PageHeader
-        title="Partners directory"
-        subtitle="Inspect partner profiles, documents, services, and approve or reject accounts"
+        title={pageTitle}
+        subtitle={pageSubtitle}
         actions={
-          !selected ? (
+          !selected && mode === 'all' ? (
             <div
               role="group"
               aria-label="Filter partners"
@@ -996,168 +1015,17 @@ export function LiveProvidersView() {
       {msg && <div className="rounded-lg border border-hh-green/20 bg-hh-green-tint px-4 py-3 text-sm text-hh-good">{msg}</div>}
 
       {selected ? (
-        <div className="space-y-4">
-          <button type="button" onClick={() => setSelected(null)} className="text-sm font-medium text-hh-link cursor-pointer">
-            ← Back to all partners
-          </button>
-
-          <div className="rounded-xl border border-hh-line bg-hh-surface p-5 space-y-4">
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div>
-                <h2 className="text-lg font-semibold text-hh-ink">{selected.displayName}</h2>
-                <p className="text-xs text-hh-sub">{selected.legalName} · ID: {selected.id}</p>
-                {selected.owner && (
-                  <p className="mt-1 text-xs text-hh-sub">
-                    Owner: {selected.owner.displayName} · {selected.owner.phone ?? selected.owner.email ?? '—'}
-                  </p>
-                )}
-              </div>
-              <StatusBadge
-                label={selected.status}
-                tone={selected.status === 'active' ? 'good' : selected.status === 'suspended' ? 'bad' : 'warn'}
-              />
-            </div>
-
-            {selected.suspensionReason && (
-              <div className="rounded-lg bg-hh-bg px-3 py-2 text-xs text-hh-sub">
-                Notes / Reason: {selected.suspensionReason}
-              </div>
-            )}
-
-            <div className="flex flex-wrap items-center gap-2 border-t border-hh-line pt-4">
-              <input
-                value={notes}
-                onChange={e => setNotes(e.target.value)}
-                placeholder="Optional review notes / rejection reason"
-                className="flex-1 min-w-[200px] rounded-lg border border-hh-line bg-hh-bg px-3 py-2 text-xs text-hh-ink"
-              />
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => void actOrg('approved')}
-                className="rounded-lg bg-hh-green px-4 py-2 text-xs font-medium text-white cursor-pointer disabled:opacity-50"
-              >
-                Approve partner
-              </button>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => void actOrg('changes_requested')}
-                className="rounded-lg border border-hh-line px-4 py-2 text-xs font-medium text-hh-ink cursor-pointer disabled:opacity-50"
-              >
-                Request changes
-              </button>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => void actOrg('rejected')}
-                className="rounded-lg bg-hh-red px-4 py-2 text-xs font-medium text-white cursor-pointer disabled:opacity-50"
-              >
-                Reject partner
-              </button>
-            </div>
-          </div>
-
-          <div className="grid gap-4 lg:grid-cols-2">
-            <div className="rounded-xl border border-hh-line bg-hh-surface p-5 space-y-3">
-              <h3 className="text-sm font-semibold text-hh-ink">Service Enrollments ({selected.enrollments.length})</h3>
-              {selected.enrollments.length === 0 ? (
-                <p className="text-xs text-hh-sub">No services enrolled yet.</p>
-              ) : selected.enrollments.map(enr => (
-                <div key={enr.id} className="flex items-center justify-between gap-2 border-t border-hh-line pt-2 text-xs">
-                  <div>
-                    <div className="font-semibold uppercase text-hh-ink">{enr.category}</div>
-                    <div className="text-hh-sub">Online: {enr.online ? 'Yes' : 'No'} · Exp: {enr.licenceExpiryDate ?? '—'}</div>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <StatusBadge
-                      label={enr.verificationStatus}
-                      tone={enr.verificationStatus === 'approved' ? 'good' : enr.verificationStatus === 'rejected' ? 'bad' : 'warn'}
-                    />
-                    {enr.verificationStatus !== 'approved' && (
-                      <button type="button" disabled={busy} onClick={() => void actEnrollment(enr.id, 'approved')} className="text-hh-good font-medium cursor-pointer">
-                        Approve
-                      </button>
-                    )}
-                    {enr.verificationStatus !== 'rejected' && (
-                      <button type="button" disabled={busy} onClick={() => void actEnrollment(enr.id, 'rejected')} className="text-hh-bad font-medium cursor-pointer">
-                        Reject
-                      </button>
-                    )}
-                  </div>
-                </div>
-              ))}
-            </div>
-
-            <div className="rounded-xl border border-hh-line bg-hh-surface p-5 space-y-3">
-              <h3 className="text-sm font-semibold text-hh-ink">Branches ({selected.branches.length})</h3>
-              {selected.branches.length === 0 ? (
-                <p className="text-xs text-hh-sub">No branches added yet.</p>
-              ) : selected.branches.map(b => (
-                <div key={b.id} className="flex items-center justify-between gap-2 border-t border-hh-line pt-2 text-xs">
-                  <div>
-                    <div className="font-semibold text-hh-ink">{b.name}</div>
-                    <div className="text-hh-sub">{b.addressLine}, {b.city} {b.postalCode}</div>
-                  </div>
-                  <StatusBadge label={b.suspended ? 'suspended' : b.online ? 'online' : 'offline'} tone={b.suspended ? 'bad' : b.online ? 'good' : 'neutral'} />
-                </div>
-              ))}
-            </div>
-          </div>
-
-          <div className="rounded-xl border border-hh-line bg-hh-surface p-5 space-y-3">
-            <h3 className="text-sm font-semibold text-hh-ink">Submitted Documents ({selected.documents.length})</h3>
-            {selected.documents.length === 0 ? (
-              <p className="text-xs text-hh-sub">No KYC or licence documents uploaded yet.</p>
-            ) : selected.documents.map(doc => (
-              <div key={doc.id} className="flex flex-wrap items-center justify-between gap-2 border-t border-hh-line pt-2 text-xs">
-                <div>
-                  <div className="font-semibold text-hh-ink">{doc.documentType} (v{doc.version})</div>
-                  <div className="text-hh-sub">Subject: {doc.subjectType} · Exp: {doc.expiryDate ?? '—'} · Submitted: {doc.submittedAt}</div>
-                  {doc.reviewNotes && <div className="text-hh-sub">Note: {doc.reviewNotes}</div>}
-                </div>
-                <div className="flex items-center gap-3">
-                  {doc.attachmentId && (
-                    <a
-                      href={getAttachmentDownloadUrl(doc.attachmentId)}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="text-hh-link font-medium underline"
-                    >
-                      View file
-                    </a>
-                  )}
-                  <StatusBadge
-                    label={doc.reviewStatus}
-                    tone={doc.reviewStatus === 'approved' ? 'good' : doc.reviewStatus === 'rejected' ? 'bad' : 'warn'}
-                  />
-                  {doc.reviewStatus !== 'approved' && (
-                    <button type="button" disabled={busy} onClick={() => void actDoc(doc.id, 'approved')} className="text-hh-good font-medium cursor-pointer">
-                      Approve
-                    </button>
-                  )}
-                  {doc.reviewStatus !== 'rejected' && (
-                    <button type="button" disabled={busy} onClick={() => void actDoc(doc.id, 'rejected')} className="text-hh-bad font-medium cursor-pointer">
-                      Reject
-                    </button>
-                  )}
-                </div>
-              </div>
-            ))}
-          </div>
-
-          <div className="rounded-xl border border-hh-line bg-hh-surface p-5 space-y-2">
-            <h3 className="text-sm font-semibold text-hh-ink">Vehicles ({selected.vehicles.length})</h3>
-            {selected.vehicles.length === 0 ? (
-              <p className="text-xs text-hh-sub">No vehicles registered.</p>
-            ) : selected.vehicles.map(v => (
-              <div key={v.id} className="flex items-center justify-between border-t border-hh-line pt-2 text-xs">
-                <span className="font-medium text-hh-ink">{v.registrationNumber} ({v.vehicleType.toUpperCase()})</span>
-                <StatusBadge label={v.verificationStatus} tone={v.verificationStatus === 'approved' ? 'good' : 'warn'} />
-              </div>
-            ))}
-          </div>
-        </div>
+        <PartnerFullDetailView
+          selected={selected}
+          backLabel={pageTitle.toLowerCase()}
+          notes={notes}
+          setNotes={setNotes}
+          busy={busy}
+          onBack={() => setSelected(null)}
+          onActOrg={decision => void actOrg(decision)}
+          onActEnrollment={(enrollmentId, decision) => void actEnrollment(enrollmentId, decision)}
+          onActDoc={(docId, decision) => void actDoc(docId, decision)}
+        />
       ) : (
         <div className="space-y-3">
           <FilterBar
@@ -1217,18 +1085,20 @@ export function LiveProvidersView() {
               <option value="none">No branches</option>
             </select>
 
-            <select
-              value={statusFilter}
-              onChange={e => setStatusFilter(e.target.value)}
-              aria-label="Filter by org status"
-              className="h-9 rounded-lg border border-hh-line bg-hh-surface px-2.5 text-sm text-hh-ink"
-            >
-              <option value="all">All statuses</option>
-              <option value="draft">Draft</option>
-              <option value="active">Active</option>
-              <option value="suspended">Suspended</option>
-              <option value="closed">Closed</option>
-            </select>
+            {mode !== 'active' && (
+              <select
+                value={statusFilter}
+                onChange={e => setStatusFilter(e.target.value)}
+                aria-label="Filter by org status"
+                className="h-9 rounded-lg border border-hh-line bg-hh-surface px-2.5 text-sm text-hh-ink"
+              >
+                <option value="all">All statuses</option>
+                <option value="draft">Draft</option>
+                <option value="active">Active</option>
+                <option value="suspended">Suspended</option>
+                <option value="closed">Closed</option>
+              </select>
+            )}
 
             <select
               value={sortBy}
@@ -1252,7 +1122,7 @@ export function LiveProvidersView() {
             )}
 
             <span className="ml-auto text-xs tabular-nums text-hh-sub whitespace-nowrap">
-              {visibleItems.length} of {items.length}
+              {visibleItems.length} of {baseItems.length}
             </span>
           </FilterBar>
 
@@ -1275,7 +1145,13 @@ export function LiveProvidersView() {
               {visibleItems.length === 0 ? (
                 <tr>
                   <td className="px-4 py-4 text-hh-sub" colSpan={9}>
-                    {items.length === 0 ? 'No provider organizations yet.' : 'No partners match this filter.'}
+                    {baseItems.length === 0
+                      ? mode === 'active'
+                        ? 'No active partners yet.'
+                        : mode === 'pending'
+                          ? 'No pending partners awaiting review.'
+                          : 'No provider organizations yet.'
+                      : 'No partners match this filter.'}
                   </td>
                 </tr>
               ) : visibleItems.map(o => {

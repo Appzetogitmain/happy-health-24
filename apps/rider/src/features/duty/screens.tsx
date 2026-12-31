@@ -12,6 +12,7 @@ import { inr } from '@core/rules';
 import { jobTypes, roles } from '../../job-types/registry';
 import type { Job, JobType } from '../../job-types/types';
 import { isSessionExpired } from '../../lib/auth';
+import { isMobileApiConfigured } from '../../lib/api';
 import { useStore } from '../../lib/store';
 import { isBlocked, refusal } from '../jobs/rules';
 import { DashboardHeader } from '../../components/rider/DashboardHeader';
@@ -62,7 +63,10 @@ export function Home() {
   const category: JobType = state.assignedCategory ?? session.assignedCategory ?? role.jobs[0]?.type ?? 'pharmacy-delivery';
   const dashboardCfg = categoryDashboards[category];
   const { vehicles } = role;
-  const stopped = isBlocked(state) || session.accountStatus === 'expired_documents' || session.accountStatus === 'pending_verification';
+  const stopped =
+    (!isMobileApiConfigured() && isBlocked(state)) ||
+    session.accountStatus === 'expired_documents' ||
+    session.accountStatus === 'pending_verification';
   const online = state.online && !stopped;
 
   const categoryJobs = state.jobs.filter(j => j.type === category);

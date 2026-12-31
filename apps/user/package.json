@@ -8,8 +8,8 @@
     "android": "expo start --android",
     "ios": "expo start --ios",
     "lint": "eslint --no-eslintrc -c .eslintrc.js --resolve-plugins-relative-to . --ext .js,.ts,.tsx App.tsx index.js src __tests__ ../../shared",
-    "pack": "node scripts/pack-shared.js",
-    "sign": "node scripts/sign-release.js",
+    "pack": "node scripts/pack-shared.mjs",
+    "sign": "node scripts/sign-release.mjs",
     "test": "jest",
     "typecheck": "tsc --noEmit",
     "check": "npm run typecheck && npm run lint && npm test"

@@ -684,8 +684,326 @@ export type AdminProviderDetail = {
   }>;
 };
 
+export type AdminProviderFullDetail = {
+  id: string;
+  legalName: string;
+  displayName: string;
+  status: string;
+  suspensionReason: string;
+  version: number;
+  createdAt: string | null;
+  updatedAt: string | null;
+  owner: {
+    id: string;
+    displayName: string;
+    phone: string | null;
+    email: string | null;
+    username: string | null;
+    status: string;
+  } | null;
+  limits: {
+    maxRowsPerSection: number;
+    bookingsTotalCount: number;
+    jobsTotalCount: number;
+  };
+  stats: {
+    totalBookings: number;
+    bookingsByStatus: Record<string, number>;
+    grossBookingMinor: number;
+    onlineCapturedMinor: number;
+    cashCollectedMinor: number;
+    totalCollectedMinor: number;
+    failedPaymentsCount: number;
+    refundsTotalMinor: number;
+    refundsSettledMinor: number;
+    payoutsByStatusMinor: Record<string, number>;
+    codFeeReceivableMinor: number;
+    jobCodCollectedMinor: number;
+    activeJobsCount: number;
+    completedJobsCount: number;
+    reviewCount: number;
+    averageRating: number | null;
+    openCasesCount: number;
+    disputesCount: number;
+  };
+  branches: Array<{
+    id: string;
+    name: string;
+    city: string;
+    state: string;
+    postalCode: string;
+    addressLine: string;
+    timeZone: string;
+    serviceAreas: string[];
+    online: boolean;
+    suspended: boolean;
+    suspensionReason: string;
+    createdAt: string | null;
+  }>;
+  enrollments: Array<{
+    id: string;
+    branchId: string;
+    branchName: string;
+    category: string;
+    verificationStatus: string;
+    online: boolean;
+    suspended: boolean;
+    suspensionReason: string;
+    licenceExpiryDate: string | null;
+    ruleVersion: string;
+    version: number;
+  }>;
+  vehicles: Array<{
+    id: string;
+    branchId: string;
+    branchName: string;
+    registrationNumber: string;
+    vehicleType: string;
+    capabilities: string[];
+    verificationStatus: string;
+    fitnessExpiryDate: string | null;
+    insuranceExpiryDate: string | null;
+    assignedDriverName: string | null;
+    active: boolean;
+    suspended: boolean;
+  }>;
+  documents: Array<{
+    id: string;
+    subjectType: string;
+    subjectId: string;
+    documentType: string;
+    documentNumber: string;
+    externalCheckStatus: string;
+    attachmentId: string | null;
+    downloadUrl: string | null;
+    expiryDate: string | null;
+    reviewStatus: string;
+    reviewNotes: string;
+    version: number;
+    submittedAt: string;
+    reviewedAt: string | null;
+  }>;
+  offerings: Array<{
+    id: string;
+    branchId: string;
+    branchName: string;
+    category: string;
+    catalogCode: string | null;
+    title: string;
+    priceMinor: number;
+    currency: string;
+    available: boolean;
+    serviceAreas: string[];
+    stock: {
+      batchCode: string;
+      expiryDate: string;
+      quantityOnHand: number;
+      quantityReserved: number;
+    } | null;
+  }>;
+  team: Array<{
+    id: string;
+    accountId: string;
+    displayName: string;
+    phone: string | null;
+    email: string | null;
+    username: string | null;
+    accountStatus: string;
+    role: string;
+    status: string;
+    branchNames: string[];
+    permissions: string[];
+    createdAt: string | null;
+  }>;
+  bookings: Array<{
+    id: string;
+    displayRef: string;
+    category: string;
+    status: string;
+    paymentStatus: string;
+    branchName: string;
+    patientName: string;
+    bookerName: string;
+    bookerPhone: string | null;
+    itemCount: number;
+    items: Array<{ name: string; qty: number; unitPriceMinor: number }>;
+    amounts: {
+      subtotalMinor: number;
+      platformFeeMinor: number;
+      deliveryFeeMinor: number;
+      taxMinor: number;
+      totalMinor: number;
+      currency: string;
+    };
+    scheduledStartAt: string | null;
+    cancellationReason: string;
+    refundAmountMinor: number;
+    createdAt: string | null;
+  }>;
+  jobs: Array<{
+    id: string;
+    bookingId: string;
+    bookingRef: string;
+    jobType: string;
+    status: string;
+    currentStageId: string;
+    workerName: string | null;
+    vehicleReg: string | null;
+    codAmountMinor: number;
+    codCollectedMinor: number;
+    evidenceCount: number;
+    completedAt: string | null;
+    createdAt: string | null;
+  }>;
+  appointments: Array<{
+    id: string;
+    bookingId: string;
+    bookingRef: string;
+    practitionerName: string;
+    patientName: string;
+    mode: string;
+    status: string;
+    mediaStatus: string;
+    completedAt: string | null;
+    createdAt: string | null;
+  }>;
+  pharmacyOrders: Array<{
+    id: string;
+    bookingId: string;
+    bookingRef: string;
+    patientName: string;
+    rxStatus: string;
+    fulfillmentStatus: string;
+    itemCount: number;
+    createdAt: string | null;
+  }>;
+  pharmacyQuotes: Array<{
+    id: string;
+    requestGroupId: string;
+    patientName: string;
+    status: string;
+    totalMinor: number;
+    itemCount: number;
+    validUntil: string;
+    createdAt: string | null;
+  }>;
+  labOrders: Array<{
+    id: string;
+    bookingId: string;
+    bookingRef: string;
+    patientName: string;
+    collectionMode: string;
+    status: string;
+    codAmountMinor: number;
+    reportPublishedAt: string | null;
+    createdAt: string | null;
+  }>;
+  ambulanceTrips: Array<{
+    id: string;
+    bookingId: string;
+    bookingRef: string;
+    requestKind: string;
+    status: string;
+    driverName: string | null;
+    vehicleReg: string | null;
+    fareEstimateMinor: number;
+    finalFareMinor: number | null;
+    fareStatus: string;
+    createdAt: string | null;
+  }>;
+  payments: Array<{
+    id: string;
+    bookingId: string;
+    bookingRef: string;
+    payerName: string;
+    method: string;
+    provider: string;
+    status: string;
+    amountMinor: number;
+    gatewayOrderId: string | null;
+    externalRef: string | null;
+    capturedAt: string | null;
+    createdAt: string | null;
+  }>;
+  refunds: Array<{
+    id: string;
+    bookingId: string;
+    bookingRef: string;
+    paymentAttemptId: string;
+    amountMinor: number;
+    status: string;
+    reason: string;
+    createdAt: string | null;
+  }>;
+  obligations: Array<{
+    id: string;
+    bookingId: string;
+    bookingRef: string;
+    kind: string;
+    amountMinor: number;
+    status: string;
+    holdReason: string;
+    disputeId: string | null;
+    updatedAt: string | null;
+  }>;
+  transactions: Array<{
+    id: string;
+    entryKey: string;
+    referenceType: string;
+    referenceId: string;
+    description: string;
+    reversalOfEntryId: string | null;
+    postedAt: string;
+    lines: Array<{
+      accountCode: string;
+      direction: string;
+      amountMinor: number;
+      entityId: string | null;
+    }>;
+  }>;
+  reviews: Array<{
+    id: string;
+    bookingId: string;
+    bookingRef: string;
+    practitionerName: string;
+    patientName: string;
+    rating: number;
+    comment: string;
+    reply: string;
+    repliedAt: string | null;
+    createdAt: string | null;
+  }>;
+  supportCases: Array<{
+    id: string;
+    kind: string;
+    status: string;
+    subject: string;
+    bookingRef: string | null;
+    createdByName: string;
+    messageCount: number;
+    resolutionNote: string;
+    resolvedAt: string | null;
+    createdAt: string | null;
+  }>;
+  auditLogs: Array<{
+    id: string;
+    actorId: string;
+    actorContext: string;
+    action: string;
+    targetType: string;
+    targetId: string;
+    reason: string;
+    requestId: string;
+    occurredAt: string;
+  }>;
+};
+
 export function fetchAdminProviderDetail(orgId: string, signal?: AbortSignal): Promise<AdminProviderDetail> {
   return apiFetch<AdminProviderDetail>(`/api/v1/admin/providers/${orgId}`, { signal });
+}
+
+export function fetchAdminProviderFullDetail(orgId: string, signal?: AbortSignal): Promise<AdminProviderFullDetail> {
+  return apiFetch<AdminProviderFullDetail>(`/api/v1/admin/providers/${orgId}/full`, { signal });
 }
 
 export function reviewAdminProvider(

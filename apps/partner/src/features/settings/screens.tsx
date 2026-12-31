@@ -677,7 +677,25 @@ export function Account() {
                 } else {
                   void removeAndUnregisterFcmToken('partner');
                 }
-                set(() => ({ verified: false, authToken: undefined, accountId: undefined }));
+                set(() => ({
+                  verified: false,
+                  authToken: undefined,
+                  accountId: undefined,
+                  organizationId: undefined,
+                  ...(isMobileApiConfigured()
+                    ? {
+                        activeBranchId: '',
+                        phone: undefined,
+                        business: undefined,
+                        approved: false,
+                        category: undefined,
+                        selectedCategories: [],
+                        bank: undefined,
+                        submitted: false,
+                        agreementAcceptedAt: undefined,
+                      }
+                    : {}),
+                }));
                 router.replace('/');
               }}
               divider={false}

@@ -22,6 +22,7 @@ import {
   requirePermission,
 } from '../identity/auth.middleware.js';
 import { Account, OrgMembership } from '../identity/identity.model.js';
+import { revokeAllSessionsForAccount } from '../identity/identity.service.js';
 import { NotificationInbox } from '../jobs/jobs.model.js';
 import { sendPushToAccounts } from '../jobs/push.js';
 import { Attachment } from '../records/records.model.js';
@@ -29,6 +30,7 @@ import { CapacityWindow } from '../bookings/bookings.model.js';
 import { PharmacyStock } from '../services/services.model.js';
 import { CatalogItem, ProviderOffering } from './catalog.model.js';
 import { checkEnrollmentEligibility, evaluateEnrollmentEligibility } from './eligibility.js';
+import { fetchAdminProviderFullDetail } from './partnerDetail.js';
 import { Branch, ProviderOrg, ServiceEnrollment, Vehicle } from './providers.model.js';
 import { DocumentSubmission, ServiceDocumentRule, deduplicateServiceDocuments, getRequiredDocuments } from './verification.model.js';
 
@@ -38,6 +40,7 @@ const createOrgSchema = {
   body: z.object({
     legalName: z.string().min(2).max(160),
     displayName: z.string().min(2).max(120),
+    ownerName: z.string().trim().min(1).max(120).optional(),
   }),
 };
 
@@ -46,6 +49,13 @@ router.post('/providers/orgs', requireAuth(['partner']), validate(createOrgSchem
   const { body } = getValidated<typeof createOrgSchema>(res);
 
   const created = await withTransaction(async session => {
+    if (body.ownerName) {
+      await Account.updateOne(
+        { _id: auth.accountId },
+        { $set: { displayName: body.ownerName } },
+        { session },
+      );
+    }
     const [org] = await ProviderOrg.create(
       [
         {
@@ -677,14 +687,24 @@ router.get('/providers/orgs', requireAuth(['partner']), async (_req, res) => {
   const auth = getAuth(res);
   const memberships = await OrgMembership.find({ accountId: auth.accountId, status: 'active' }).lean();
   const orgs = await ProviderOrg.find({ _id: { $in: memberships.map(m => m.organizationId) } }).lean();
+  const ownerIds = [...new Set(orgs.map(o => o.ownerAccountId.toString()))];
+  const owners = ownerIds.length
+    ? await Account.find({ _id: { $in: ownerIds } }).select('displayName phone').lean()
+    : [];
+  const ownerById = new Map(owners.map(a => [a._id.toString(), a]));
   res.status(200).json({
-    items: orgs.map(o => ({
-      id: o._id.toString(),
-      legalName: o.legalName,
-      displayName: o.displayName,
-      status: o.status,
-      version: o.version,
-    })),
+    items: orgs.map(o => {
+      const owner = ownerById.get(o.ownerAccountId.toString());
+      return {
+        id: o._id.toString(),
+        legalName: o.legalName,
+        displayName: o.displayName,
+        status: o.status,
+        version: o.version,
+        ownerName: owner?.displayName || null,
+        ownerPhone: owner?.phone ?? null,
+      };
+    }),
   });
 });
 
@@ -725,6 +745,8 @@ router.get(
         id: b._id.toString(),
         name: b.name,
         city: b.city,
+        addressLine: b.addressLine,
+        postalCode: b.postalCode,
         online: b.online,
         suspended: b.suspended,
       })),
@@ -796,6 +818,17 @@ router.get(
         submittedAt: d.submittedAt.toISOString(),
       })),
     });
+  },
+);
+
+router.get(
+  '/admin/providers/:orgId/full',
+  requireAuth(['admin']),
+  requirePermission('providers.read'),
+  async (req, res) => {
+    const orgId = objectIdSchema.parse(req.params.orgId);
+    const detail = await fetchAdminProviderFullDetail(orgId);
+    res.status(200).json(detail);
   },
 );
 
@@ -891,16 +924,25 @@ router.post(
     if (!org) throw new HttpError(404, 'Organization not found', undefined, 'NOT_FOUND');
 
     const current = now();
+    const prevStatus = org.status;
     if (body.decision === 'approved') {
       org.status = 'active';
       org.suspensionReason = '';
       org.version += 1;
       await org.save();
 
+      const enrollmentStatuses =
+        prevStatus === 'suspended' || prevStatus === 'closed'
+          ? (['draft', 'submitted', 'under_review', 'changes_requested', 'rejected'] as const)
+          : (['draft', 'submitted', 'under_review', 'changes_requested'] as const);
       await Promise.all([
         ServiceEnrollment.updateMany(
-          { organizationId: org._id, verificationStatus: { $in: ['draft', 'submitted', 'under_review', 'changes_requested'] } },
+          { organizationId: org._id, verificationStatus: { $in: enrollmentStatuses } },
           { $set: { verificationStatus: 'approved', online: true }, $inc: { version: 1 } },
+        ),
+        ServiceEnrollment.updateMany(
+          { organizationId: org._id, verificationStatus: 'approved', suspended: false },
+          { $set: { online: true } },
         ),
         Branch.updateMany({ organizationId: org._id, suspended: false }, { $set: { online: true } }),
         DocumentSubmission.updateMany(
@@ -914,15 +956,25 @@ router.post(
       org.version += 1;
       await org.save();
 
+      const members = await OrgMembership.find({ organizationId: org._id, status: 'active' })
+        .select('accountId')
+        .lean();
+      const accountIdsToRevoke = [
+        ...new Set([org.ownerAccountId.toString(), ...members.map(m => m.accountId.toString())]),
+      ];
+
       await Promise.all([
         ServiceEnrollment.updateMany(
           { organizationId: org._id, verificationStatus: { $in: ['draft', 'submitted', 'under_review'] } },
           { $set: { verificationStatus: 'rejected', online: false }, $inc: { version: 1 } },
         ),
+        ServiceEnrollment.updateMany({ organizationId: org._id }, { $set: { online: false } }),
+        Branch.updateMany({ organizationId: org._id }, { $set: { online: false } }),
         DocumentSubmission.updateMany(
           { organizationId: org._id, reviewStatus: { $in: ['submitted', 'under_review'] } },
           { $set: { reviewStatus: 'rejected', reviewNotes: body.notes, reviewedBy: auth.accountId, reviewedAt: current } },
         ),
+        ...accountIdsToRevoke.map(id => revokeAllSessionsForAccount(id, 'provider_org_rejected')),
       ]);
     } else {
       org.suspensionReason = body.notes;

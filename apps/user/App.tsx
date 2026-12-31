@@ -10,6 +10,11 @@ import { SessionProvider } from './src/store/session';
 import { DemoProvider, useDemo } from './src/store/demo';
 import { ToastHost } from '@shared/components/Toast';
 import { TextScale } from '@shared/components/ui';
+import interBold from './assets/fonts/Inter-Bold.ttf';
+import interExtraBold from './assets/fonts/Inter-ExtraBold.ttf';
+import interMedium from './assets/fonts/Inter-Medium.ttf';
+import interRegular from './assets/fonts/Inter-Regular.ttf';
+import interSemiBold from './assets/fonts/Inter-SemiBold.ttf';
 
 /** Theme, contrast and text size. A change redraws the whole app, and the open pages stay open. */
 function Themed() {
@@ -29,11 +34,11 @@ function Themed() {
 
 /** The names match `font` in shared/theme. */
 const fonts = {
-  'Inter-Regular': require('./assets/fonts/Inter-Regular.ttf'),
-  'Inter-Medium': require('./assets/fonts/Inter-Medium.ttf'),
-  'Inter-SemiBold': require('./assets/fonts/Inter-SemiBold.ttf'),
-  'Inter-Bold': require('./assets/fonts/Inter-Bold.ttf'),
-  'Inter-ExtraBold': require('./assets/fonts/Inter-ExtraBold.ttf'),
+  'Inter-Regular': interRegular,
+  'Inter-Medium': interMedium,
+  'Inter-SemiBold': interSemiBold,
+  'Inter-Bold': interBold,
+  'Inter-ExtraBold': interExtraBold,
 };
 
 export default function App() {

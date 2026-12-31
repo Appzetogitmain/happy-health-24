@@ -21,7 +21,17 @@ import { Row, T, Toggle } from '@shared/components/ui';
 import { PageBar } from '@shared/components/PageBar';
 import { Face } from '@shared/components/blocks';
 import { notify } from '@shared/components/Toast';
-import { fetchOrgRidersApi, isMobileApiConfigured, MobileApiError, provisionRiderApi } from '@core/api';
+import {
+  createOrgBranchApi,
+  createProviderOrgApi,
+  fetchOrgBranchesApi,
+  fetchOrgRidersApi,
+  fetchPartnerOrgsApi,
+  isMobileApiConfigured,
+  MobileApiError,
+  provisionRiderApi,
+  updatePartnerRiderApi,
+} from '@core/api';
 import { pickPhoto } from '@core/kit';
 import { maskDate, parseDate } from '@core/rules';
 import {
@@ -120,8 +130,12 @@ function getLoginId(p: Person): string {
   return p.loginId?.trim() || buildUniqueLoginId(p.name, p.phone ?? '', new Set());
 }
 
+function isMongoId(id?: string): id is string {
+  return !!id && /^[a-f\d]{24}$/i.test(id);
+}
+
 function getLoginPassword(p: Person): string {
-  return p.loginPassword?.trim() || 'Hh24@2026';
+  return p.loginPassword?.trim() || (isMobileApiConfigured() ? '' : 'Hh24@2026');
 }
 
 function isLoginActive(p: Person): boolean {
@@ -517,21 +531,23 @@ const StaffCard = memo(function StaffCard({
               <T size={10.5} color={md3.onSurfaceVariant}>
                 {tx('Password')}
               </T>
-              <T selectable={revealed} size={13.5} weight={700} color={md3.onSurface} style={styles.tabular} numberOfLines={1}>
-                {revealed ? loginPassword : '••••••••'}
+              <T selectable={revealed && !!loginPassword} size={13.5} weight={700} color={md3.onSurface} style={styles.tabular} numberOfLines={1}>
+                {loginPassword ? (revealed ? loginPassword : '••••••••') : tx('Saved on server')}
               </T>
             </View>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={revealed ? tx('Hide password') : tx('Show password')}
-              onPress={handleReveal}
-              style={({ pressed }) => [styles.eyeBtn, pressed && styles.pressed]}>
-              {revealed ? (
-                <EyeOff size={16} color={md3.primary} strokeWidth={2.1} />
-              ) : (
-                <Eye size={16} color={md3.onSurfaceVariant} strokeWidth={2.1} />
-              )}
-            </Pressable>
+            {loginPassword ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={revealed ? tx('Hide password') : tx('Show password')}
+                onPress={handleReveal}
+                style={({ pressed }) => [styles.eyeBtn, pressed && styles.pressed]}>
+                {revealed ? (
+                  <EyeOff size={16} color={md3.primary} strokeWidth={2.1} />
+                ) : (
+                  <Eye size={16} color={md3.onSurfaceVariant} strokeWidth={2.1} />
+                )}
+              </Pressable>
+            ) : null}
           </Row>
         </View>
 
@@ -660,6 +676,9 @@ export function Staff() {
   // Add Member & Create Login Modal state
   const [sheetOpen, setSheetOpen] = useState(false);
   const [createdMember, setCreatedMember] = useState<Person | null>(null);
+  const [createdSecret, setCreatedSecret] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [createError, setCreateError] = useState('');
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [emergencyContact, setEmergencyContact] = useState('');
@@ -689,39 +708,85 @@ export function Staff() {
   const [editPassword, setEditPassword] = useState('');
   const [editPassVisible, setEditPassVisible] = useState(false);
   const [editActive, setEditActive] = useState(true);
+  const [savingEdit, setSavingEdit] = useState(false);
+  const [editError, setEditError] = useState('');
 
   const staff = state.staff;
 
+  const ensureOrgId = useCallback(
+    async (token: string): Promise<string> => {
+      if (isMongoId(state.organizationId)) {
+        return state.organizationId;
+      }
+      const orgs = await fetchPartnerOrgsApi(token);
+      const existing = orgs.items[0];
+      if (existing) {
+        const branches = await fetchOrgBranchesApi(token, existing.id).catch(() => ({ items: [] }));
+        const branchId = branches.items[0]?.id;
+        set(() => ({
+          organizationId: existing.id,
+          ...(branchId ? { activeBranchId: branchId } : {}),
+        }));
+        return existing.id;
+      }
+      const bizName = (state.business?.name || partnerName || 'Partner Organization').trim();
+      const org = await createProviderOrgApi(token, bizName, bizName);
+      const branch = await createOrgBranchApi(token, org.id, {
+        name: `${bizName} - Main`,
+        city: state.business?.city || 'Vadodara',
+        state: 'Gujarat',
+        postalCode: state.business?.pincode || '390007',
+        addressLine: state.business?.address || state.business?.city || 'Vadodara',
+        serviceAreas: [state.business?.pincode || '390007'],
+      }).catch(() => null);
+      set(() => ({
+        organizationId: org.id,
+        ...(branch ? { activeBranchId: branch.id } : {}),
+      }));
+      return org.id;
+    },
+    [state.organizationId, state.business, partnerName, set],
+  );
+
   useEffect(() => {
-    if (!isMobileApiConfigured() || !state.authToken || !state.organizationId) return;
-    fetchOrgRidersApi(state.authToken, state.organizationId)
-      .then(res => {
-        set(s => {
-          const existing = new Set(s.staff.map(p => p.id));
-          const added: Person[] = res.items
-            .filter(r => !existing.has(r.id))
-            .map(r => ({
-              id: r.id,
-              name: r.displayName,
-              role: fallbackRole,
-              phone: r.phone ?? undefined,
-              status: r.status === 'active' ? 'available' : 'off_duty',
+    if (!isMobileApiConfigured() || !state.authToken) return;
+    let cancelled = false;
+    (async () => {
+      const orgId = await ensureOrgId(state.authToken!);
+      const res = await fetchOrgRidersApi(state.authToken!, orgId);
+      if (cancelled) return;
+      set(s => {
+        const byId = new Map(s.staff.map(p => [p.id, p]));
+        const synced: Person[] = res.items.map(r => {
+          const prev = byId.get(r.id);
+          return {
+            ...(prev ?? {
               codHeld: 0,
-              codLimit: 0,
+              codLimit: 2500,
               tasksDone: 0,
-              onTimePct: 0,
-              rating: 0,
+              onTimePct: 100,
+              rating: 5,
               invited: false,
-              loginId: r.username ?? undefined,
-              loginActive: r.status === 'active',
-              credentialsShared: true,
               docs: { dl: false, aadhaar: false, rc: false, insurance: false, police: false },
-            }));
-          return added.length > 0 ? { staff: [...added, ...s.staff] } : {};
+            }),
+            id: r.id,
+            name: r.displayName,
+            role: prev?.role ?? fallbackRole,
+            phone: r.phone ?? prev?.phone,
+            status: r.status === 'active' ? (prev?.status ?? 'available') : 'off_duty',
+            loginId: (r.username ?? prev?.loginId)?.toUpperCase() || undefined,
+            loginPassword: undefined,
+            loginActive: r.status === 'active',
+            credentialsShared: prev?.credentialsShared ?? true,
+          };
         });
-      })
-      .catch(() => {});
-  }, [state.authToken, state.organizationId, fallbackRole, set]);
+        return { staff: synced };
+      });
+    })().catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [state.authToken, ensureOrgId, fallbackRole, set]);
 
   const existingLoginIds = useMemo(
     () => new Set(staff.map(p => getLoginId(p).toUpperCase())),
@@ -780,17 +845,18 @@ export function Staff() {
   );
 
   const shareCredentials = useCallback(
-    async (person: Person) => {
+    async (person: Person, passwordOverride?: string) => {
       const id = getLoginId(person);
-      const pass = getLoginPassword(person);
-      const msg = `${partnerName} — Happy Health 24 Rider App Login\n\nName: ${person.name}\nRole: ${person.role ?? fallbackRole}\nLogin ID: ${id}\nPassword: ${pass}\n\nOpen the Rider app and sign in using this ID and password.`;
+      const pass = passwordOverride ?? getLoginPassword(person);
+      const passLine = pass ? `Password: ${pass}` : 'Password: (use password set at creation)';
+      const msg = `${partnerName} — Happy Health 24 Rider App Login\n\nName: ${person.name}\nRole: ${person.role ?? fallbackRole}\nLogin ID: ${id}\n${passLine}\n\nOpen the Rider app and sign in using this ID and password.`;
       set(s => ({
         staff: s.staff.map(x => (x.id === person.id ? { ...x, credentialsShared: true, invited: true } : x)),
       }));
       try {
         await Share.share({ message: msg });
       } catch {
-        notify(tx('Ready to share: {{id}} / {{pass}}', { id, pass }));
+        notify(tx('Ready to share: {{id}} / {{pass}}', { id, pass: pass || '***' }));
       }
     },
     [partnerName, fallbackRole, set, tx],
@@ -798,6 +864,9 @@ export function Staff() {
 
   const openAddSheet = useCallback(() => {
     setCreatedMember(null);
+    setCreatedSecret(null);
+    setCreateError('');
+    setCreating(false);
     setRole(fallbackRole);
     setCreatingRole(false);
     setNewRoleDraft('');
@@ -822,6 +891,9 @@ export function Staff() {
   const closeAddSheet = useCallback(() => {
     setSheetOpen(false);
     setCreatedMember(null);
+    setCreatedSecret(null);
+    setCreateError('');
+    setCreating(false);
   }, []);
 
   const handleNameChange = useCallback(
@@ -911,24 +983,38 @@ export function Staff() {
     reqDoneCount === requiredChecks.length && !dlExpiryError && !aadhaarNumError;
 
   const createMember = useCallback(async () => {
-    if (!canCreateMember) return;
+    if (!canCreateMember || creating) return;
     const cleanName = name.trim().toUpperCase();
     const cleanReg = vehicleReg.trim().toUpperCase();
     const cleanPass = newPassword.trim();
-    const serverMode = isMobileApiConfigured() && !!state.authToken && !!state.organizationId;
+    const serverConfigured = isMobileApiConfigured();
     let provisionedId: string | undefined;
-    if (serverMode) {
+    if (serverConfigured) {
+      if (!state.authToken) {
+        setCreateError(tx('Please sign in again before adding a rider.'));
+        return;
+      }
+      setCreating(true);
+      setCreateError('');
       try {
-        const res = await provisionRiderApi(state.authToken!, state.organizationId!, {
+        const orgId = await ensureOrgId(state.authToken);
+        const res = await provisionRiderApi(state.authToken, orgId, {
           username: cleanLoginId,
           phone: phoneDigits,
           displayName: cleanName,
           password: cleanPass,
+          ...(isMongoId(state.activeBranchId) ? { branchIds: [state.activeBranchId] } : {}),
         });
         provisionedId = res.account.id;
       } catch (err) {
-        notify(err instanceof MobileApiError ? err.message : tx('Failed to create rider login on server'));
+        setCreateError(
+          err instanceof MobileApiError
+            ? err.message
+            : tx('Failed to create rider login on server. Check your connection.'),
+        );
         return;
+      } finally {
+        setCreating(false);
       }
     }
     const newMember: Person = {
@@ -947,7 +1033,7 @@ export function Staff() {
       invited: false,
       loginId: cleanLoginId,
       // Never persist plaintext loginPassword locally when server-provisioned (fixes A08).
-      loginPassword: serverMode ? undefined : cleanPass,
+      loginPassword: serverConfigured ? undefined : cleanPass,
       loginActive: true,
       credentialsShared: false,
       dlNumber: dlNumber.trim().toUpperCase() || undefined,
@@ -964,10 +1050,12 @@ export function Staff() {
       },
     };
     set(s => ({ staff: [newMember, ...s.staff] }));
+    setCreatedSecret(cleanPass);
     setCreatedMember(newMember);
     notify(tx('Account & login created for {{name}}', { name: cleanName }));
   }, [
     canCreateMember,
+    creating,
     name,
     role,
     phoneDigits,
@@ -982,7 +1070,8 @@ export function Staff() {
     aadhaarUri,
     police,
     state.authToken,
-    state.organizationId,
+    state.activeBranchId,
+    ensureOrgId,
     set,
     tx,
   ]);
@@ -993,20 +1082,53 @@ export function Staff() {
     setEditPassword(getLoginPassword(p));
     setEditActive(isLoginActive(p));
     setEditPassVisible(false);
+    setEditError('');
+    setSavingEdit(false);
   }, []);
 
-  const closeEditLogin = useCallback(() => setEditingPerson(null), []);
+  const closeEditLogin = useCallback(() => {
+    setEditingPerson(null);
+    setEditError('');
+    setSavingEdit(false);
+  }, []);
 
   const saveEditLogin = useCallback(
-    (alsoShare: boolean) => {
-      if (!editingPerson) return;
+    async (alsoShare: boolean) => {
+      if (!editingPerson || savingEdit) return;
       const cleanId = editLoginId.trim().toUpperCase();
       const cleanPass = editPassword.trim();
-      if (cleanId.length < 4 || cleanPass.length < 12) return;
+      const serverConfigured = isMobileApiConfigured();
+      if (cleanId.length < 4) return;
+      if (serverConfigured ? cleanPass.length > 0 && cleanPass.length < 12 : cleanPass.length < 12) return;
+      if (serverConfigured) {
+        if (!state.authToken || !isMongoId(editingPerson.id)) {
+          setEditError(tx('Please sign in again to update this rider on the server.'));
+          return;
+        }
+        setSavingEdit(true);
+        setEditError('');
+        try {
+          const orgId = await ensureOrgId(state.authToken);
+          await updatePartnerRiderApi(state.authToken, orgId, editingPerson.id, {
+            username: cleanId,
+            active: editActive,
+            ...(cleanPass ? { password: cleanPass } : {}),
+          });
+        } catch (err) {
+          setEditError(
+            err instanceof MobileApiError
+              ? err.message
+              : tx('Failed to update rider login on server.'),
+          );
+          return;
+        } finally {
+          setSavingEdit(false);
+        }
+      }
       const updated: Person = {
         ...editingPerson,
         loginId: cleanId,
-        loginPassword: cleanPass,
+        loginPassword: serverConfigured ? undefined : cleanPass,
         loginActive: editActive,
         credentialsShared: alsoShare ? true : false,
       };
@@ -1015,7 +1137,7 @@ export function Staff() {
       }));
       setEditingPerson(null);
       if (alsoShare) {
-        void shareCredentials(updated);
+        void shareCredentials(updated, cleanPass || undefined);
       } else {
         notify(
           editActive
@@ -1024,7 +1146,18 @@ export function Staff() {
         );
       }
     },
-    [editingPerson, editLoginId, editPassword, editActive, set, shareCredentials, tx],
+    [
+      editingPerson,
+      savingEdit,
+      editLoginId,
+      editPassword,
+      editActive,
+      state.authToken,
+      ensureOrgId,
+      set,
+      shareCredentials,
+      tx,
+    ],
   );
 
   const handleCycleStatus = useCallback(
@@ -1210,7 +1343,11 @@ export function Staff() {
     [dark, staff.length, tx, openAddSheet],
   );
 
-  const canSaveEdit = editLoginId.trim().length >= 4 && editPassword.trim().length >= 6;
+  const editPassTrim = editPassword.trim();
+  const canSaveEdit =
+    !savingEdit &&
+    editLoginId.trim().length >= 4 &&
+    (isMobileApiConfigured() ? editPassTrim.length === 0 || editPassTrim.length >= 12 : editPassTrim.length >= 12);
 
   const page = (
     <View style={styles.page}>
@@ -1363,14 +1500,14 @@ export function Staff() {
                       {tx('Password')}
                     </T>
                     <T selectable size={17} weight={700} color={md3.onSurface} style={styles.tabular}>
-                      {getLoginPassword(createdMember)}
+                      {createdSecret ?? (getLoginPassword(createdMember) || tx('Saved on server'))}
                     </T>
                   </View>
                 </View>
 
                 <Pressable
                   accessibilityRole="button"
-                  onPress={() => void shareCredentials(createdMember)}
+                  onPress={() => void shareCredentials(createdMember, createdSecret ?? undefined)}
                   style={({ pressed }) => [styles.sheetSubmit, styles.fullW, pressed && styles.pressed]}>
                   <ShareIcon size={17} color={md3.onPrimary} strokeWidth={2.2} />
                   <T size={14.5} weight={700} color={md3.onPrimary}>
@@ -1731,7 +1868,14 @@ export function Staff() {
 
                 {/* Sticky footer inside Modal with missing-field guidance */}
                 <View style={[styles.sheetFooter, dark && styles.sheetFooterDark]}>
-                  {canCreateMember ? (
+                  {createError ? (
+                    <Row gap={6} style={styles.footerStatusRow}>
+                      <CircleAlert size={14} color={dark ? '#FF8A80' : '#C62828'} strokeWidth={2.2} />
+                      <T size={12} weight={600} color={dark ? '#FF8A80' : '#C62828'} style={styles.fill} numberOfLines={3}>
+                        {createError}
+                      </T>
+                    </Row>
+                  ) : canCreateMember ? (
                     <Row gap={6} style={styles.footerStatusRow}>
                       <CheckCircle2 size={14} color={dark ? '#6EE7B7' : '#0A7A43'} strokeWidth={2.4} />
                       <T size={12} weight={600} color={dark ? '#6EE7B7' : '#0A7A43'} style={styles.fill}>
@@ -1751,16 +1895,16 @@ export function Staff() {
 
                   <Pressable
                     accessibilityRole="button"
-                    disabled={!canCreateMember}
+                    disabled={!canCreateMember || creating}
                     onPress={createMember}
                     style={({ pressed }) => [
                       styles.sheetSubmit,
-                      !canCreateMember && styles.disabled,
-                      pressed && canCreateMember && styles.pressed,
+                      (!canCreateMember || creating) && styles.disabled,
+                      pressed && canCreateMember && !creating && styles.pressed,
                     ]}>
                     <KeyRound size={17} color={md3.onPrimary} strokeWidth={2.3} />
                     <T size={14.5} weight={700} color={md3.onPrimary}>
-                      {tx('Create login & add')}
+                      {creating ? tx('Saving to database...') : tx('Create login & add')}
                     </T>
                   </Pressable>
                 </View>
@@ -1889,14 +2033,25 @@ export function Staff() {
               </Row>
 
               <T size={11.5} color={md3.onSurfaceVariant}>
-                {tx('Demo UI: passwords will be encrypted on the server once connected.')}
+                {isMobileApiConfigured()
+                  ? tx('Leave password blank to keep current password, or tap Reset / enter 12+ chars to update on the server.')
+                  : tx('Demo UI: passwords will be encrypted on the server once connected.')}
               </T>
+
+              {editError ? (
+                <Row gap={6} style={styles.footerStatusRow}>
+                  <CircleAlert size={14} color={dark ? '#FF8A80' : '#C62828'} strokeWidth={2.2} />
+                  <T size={12} weight={600} color={dark ? '#FF8A80' : '#C62828'} style={styles.fill} numberOfLines={3}>
+                    {editError}
+                  </T>
+                </Row>
+              ) : null}
 
               <Row gap={8}>
                 <Pressable
                   accessibilityRole="button"
                   disabled={!canSaveEdit}
-                  onPress={() => saveEditLogin(false)}
+                  onPress={() => void saveEditLogin(false)}
                   style={({ pressed }) => [
                     styles.sheetSecondaryBtn,
                     styles.fill,
@@ -1904,13 +2059,13 @@ export function Staff() {
                     pressed && canSaveEdit && styles.pressed,
                   ]}>
                   <T size={14} weight={700} color={md3.primary}>
-                    {tx('Save')}
+                    {savingEdit ? tx('Saving...') : tx('Save')}
                   </T>
                 </Pressable>
                 <Pressable
                   accessibilityRole="button"
                   disabled={!canSaveEdit}
-                  onPress={() => saveEditLogin(true)}
+                  onPress={() => void saveEditLogin(true)}
                   style={({ pressed }) => [
                     styles.sheetSubmit,
                     styles.sheetSubmitCompact,

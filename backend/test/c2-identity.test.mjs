@@ -168,6 +168,33 @@ test('unauthenticated request to /api/v1/me and /api/v1/admin/staff fails closed
   }
 });
 
+test('rider credential lookup supports email-shaped username and phone without opening admin phone login', async () => {
+  const { Account } = await import('../dist/modules/identity/identity.model.js');
+  const { authenticateWithCredentials } = await import('../dist/modules/identity/identity.service.js');
+  const seen = [];
+  const origFindOne = Account.findOne;
+  Account.findOne = query => {
+    seen.push(query);
+    return { select: async () => null };
+  };
+  try {
+    await assert.rejects(() =>
+      authenticateWithCredentials({ context: 'rider', loginId: 'Mohit@Gmail.com', password: 'x', clientType: 'mobile' }),
+    );
+    await assert.rejects(() =>
+      authenticateWithCredentials({ context: 'rider', loginId: '9630938487', password: 'x', clientType: 'mobile' }),
+    );
+    await assert.rejects(() =>
+      authenticateWithCredentials({ context: 'admin', loginId: '9630938487', password: 'x', clientType: 'web' }),
+    );
+    assert.deepEqual(seen[0].$or, [{ email: 'mohit@gmail.com' }, { username: 'mohit@gmail.com' }]);
+    assert.deepEqual(seen[1].$or, [{ username: '9630938487' }, { phone: '+919630938487' }]);
+    assert.deepEqual(seen[2].$or, [{ username: '9630938487' }]);
+  } finally {
+    Account.findOne = origFindOne;
+  }
+});
+
 test(
   'MongoDB identity lifecycle (runs only when TEST_MONGODB_URI is set)',
   { skip: !process.env.TEST_MONGODB_URI },

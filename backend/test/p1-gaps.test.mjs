@@ -21,6 +21,7 @@ test('all newly implemented P1 routes fail closed with 401 when unauthenticated'
       ['PATCH', `/api/v1/providers/orgs/${id}/vehicles/${id}`],
       ['POST', `/api/v1/providers/orgs/${id}/staff/invite`],
       ['GET', `/api/v1/providers/orgs/${id}/riders`],
+      ['PATCH', `/api/v1/providers/orgs/${id}/riders/${id}`],
       ['GET', '/api/v1/admin/providers'],
       ['PATCH', `/api/v1/admin/catalog/${id}`],
       ['POST', `/api/v1/providers/orgs/${id}/capacity-windows`],

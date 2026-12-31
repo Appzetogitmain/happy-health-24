@@ -1,6 +1,10 @@
 import React from 'react';
 import { Image, StyleSheet, Text, View, type ImageSourcePropType } from 'react-native';
 import { font } from '@shared/theme';
+import partnerMark from '../../assets/images/partner-mark.png';
+import splashCross from '../../assets/images/splash-cross.png';
+import splashHand from '../../assets/images/splash-hand.png';
+import splashHeart from '../../assets/images/splash-heart.png';
 
 /** Static image assets extracted from the client's Partner logo. */
 export const PARTNER_LOGO_ASSETS: {
@@ -9,10 +13,10 @@ export const PARTNER_LOGO_ASSETS: {
   heart: ImageSourcePropType;
   hand: ImageSourcePropType;
 } = {
-  mark: require('../../assets/images/partner-mark.png'),
-  cross: require('../../assets/images/splash-cross.png'),
-  heart: require('../../assets/images/splash-heart.png'),
-  hand: require('../../assets/images/splash-hand.png'),
+  mark: partnerMark,
+  cross: splashCross,
+  heart: splashHeart,
+  hand: splashHand,
 };
 
 export const PARTNER_RED = '#F7070D';

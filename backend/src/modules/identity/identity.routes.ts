@@ -38,6 +38,7 @@ import {
   revokeSession,
   rotateSession,
   toPublicAccount,
+  updatePartnerRider,
   verifyOtpChallengeAndCreateSession,
 } from './identity.service.js';
 import {
@@ -54,6 +55,7 @@ const requestChallengeSchema = {
   body: z.object({
     context: z.enum(['patient', 'partner']),
     phone: z.string().min(10).max(20),
+    intent: z.enum(['signin', 'register']).optional(),
   }),
 };
 
@@ -334,6 +336,39 @@ router.post(
       requestId: getRequestId(res),
     });
     res.status(201).json({ account });
+  },
+);
+
+const updateRiderSchema = {
+  params: z.object({ orgId: objectIdSchema, riderAccountId: objectIdSchema }),
+  body: z
+    .object({
+      username: z.string().min(3).max(80).optional(),
+      password: z.string().min(12).max(200).optional(),
+      active: z.boolean().optional(),
+    })
+    .refine(
+      v => v.username !== undefined || v.password !== undefined || v.active !== undefined,
+      'At least one field must be updated',
+    ),
+};
+
+router.patch(
+  '/providers/orgs/:orgId/riders/:riderAccountId',
+  requireAuth(['partner']),
+  requireOrgScope(req => req.params.orgId as string | undefined, ['owner', 'manager']),
+  validate(updateRiderSchema),
+  async (_req, res) => {
+    const auth = getAuth(res);
+    const { params, body } = getValidated<typeof updateRiderSchema>(res);
+    const account = await updatePartnerRider({
+      organizationId: params.orgId,
+      riderAccountId: params.riderAccountId,
+      ...body,
+      actorId: auth.accountId,
+      requestId: getRequestId(res),
+    });
+    res.status(200).json({ account });
   },
 );
 
