@@ -19,10 +19,10 @@ export function PageHeader({
   actions?: ReactNode;
 }) {
   return (
-    <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+    <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
       <div>
-        <h1 className="text-xl font-semibold tracking-tight text-hh-ink">{title}</h1>
-        {subtitle && <p className="mt-0.5 text-sm text-hh-sub">{subtitle}</p>}
+        <h1 className="text-2xl font-semibold tracking-tight text-hh-ink">{title}</h1>
+        {subtitle && <p className="mt-1 text-sm text-hh-sub">{subtitle}</p>}
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
     </div>
@@ -42,18 +42,24 @@ export function StatCard({
 }) {
   const deltaTone =
     tone === 'good'
-      ? 'text-hh-good'
+      ? 'bg-hh-green-tint text-hh-good'
       : tone === 'warn'
-        ? 'text-hh-amber'
+        ? 'bg-hh-amber-tint text-hh-amber'
         : tone === 'bad'
-          ? 'text-hh-bad'
-          : 'text-hh-sub';
+          ? 'bg-hh-red-tint text-hh-bad'
+          : 'bg-hh-tint text-hh-sub';
 
   return (
-    <div className="rounded-xl border border-hh-line bg-hh-surface p-4">
+    <div className="hh-admin-card rounded-[20px] p-5 transition-colors">
       <div className="text-xs font-medium text-hh-sub">{label}</div>
-      <div className="mt-1.5 text-2xl font-semibold tabular-nums tracking-tight text-hh-ink">{value}</div>
-      {delta && <div className={`mt-1 text-xs font-medium ${deltaTone}`}>{delta}</div>}
+      <div className="mt-2 text-2xl font-semibold tabular-nums tracking-tight text-hh-ink">{value}</div>
+      {delta && (
+        <div className="mt-2.5 flex items-center">
+          <span className={`inline-flex items-center rounded-md px-2 py-0.5 text-xs font-medium ${deltaTone}`}>
+            {delta}
+          </span>
+        </div>
+      )}
     </div>
   );
 }
@@ -70,16 +76,16 @@ export function StatusBadge({
   liveDot?: boolean;
 }) {
   const styles: Record<BadgeTone, string> = {
-    neutral: 'bg-hh-bg text-hh-sub border-hh-line',
-    info: 'bg-hh-tint text-hh-link border-hh-tint-line',
-    good: 'bg-hh-green-tint text-hh-good border-hh-green/20',
-    warn: 'bg-hh-amber-tint text-hh-amber border-hh-highlight/40',
-    bad: 'bg-hh-red-tint text-hh-bad border-hh-red/20',
+    neutral: 'bg-hh-tint text-hh-sub border-hh-line',
+    info: 'bg-hh-tint text-hh-ink border-hh-tint-line',
+    good: 'bg-hh-green-tint text-hh-good border-hh-green/15',
+    warn: 'bg-hh-amber-tint text-hh-amber border-hh-amber/20',
+    bad: 'bg-hh-red-tint text-hh-bad border-hh-red/15',
   };
 
   return (
     <span
-      className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-xs font-medium ${styles[tone]}`}
+      className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-0.5 text-xs font-medium ${styles[tone]}`}
     >
       {liveDot && <span className="h-1.5 w-1.5 rounded-full bg-current" />}
       {label}
@@ -99,15 +105,15 @@ export function FilterBar({
   children?: ReactNode;
 }) {
   return (
-    <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
+    <div className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-center">
       <div className="relative flex-1 min-w-[200px] max-w-sm">
-        <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-hh-sub" strokeWidth={1.5} />
+        <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-hh-sub" strokeWidth={1.5} />
         <input
           type="search"
           value={search}
           onChange={e => onSearch(e.target.value)}
           placeholder={placeholder}
-          className="h-9 w-full rounded-lg border border-hh-line bg-hh-surface pl-9 pr-3 text-sm text-hh-ink placeholder:text-hh-sub focus:border-hh-primary focus:outline-none"
+          className="h-10 w-full rounded-full border border-hh-line bg-hh-surface pl-10 pr-4 text-sm text-hh-ink placeholder:text-hh-sub transition-colors focus:border-hh-ink/40 focus:outline-none"
         />
       </div>
       {children}
@@ -137,7 +143,7 @@ export function DataTable<T>({
 }) {
   if (rows.length === 0) {
     return (
-      <div className="rounded-xl border border-hh-line bg-hh-surface px-4 py-10 text-center text-sm text-hh-sub">
+      <div className="hh-admin-card rounded-[20px] px-4 py-12 text-center text-sm text-hh-sub">
         {emptyText}
       </div>
     );
@@ -145,43 +151,45 @@ export function DataTable<T>({
 
   return (
     <>
-      <div className="hidden md:block overflow-x-auto rounded-xl border border-hh-line bg-hh-surface">
-        <table className="w-full border-collapse text-left text-sm">
-          <thead>
-            <tr className="border-b border-hh-line bg-hh-bg/60">
-              {columns.map(col => (
-                <th
-                  key={col.key}
-                  className={`px-4 py-2.5 text-xs font-medium text-hh-sub ${col.align === 'right' ? 'text-right' : 'text-left'}`}
-                >
-                  {col.header}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-hh-line">
-            {rows.map(row => (
-              <tr
-                key={rowKey(row)}
-                onClick={onRowClick ? () => onRowClick(row) : undefined}
-                className={
-                  onRowClick
-                    ? 'cursor-pointer transition-colors hover:bg-hh-bg/70'
-                    : 'transition-colors hover:bg-hh-bg/40'
-                }
-              >
+      <div className="hh-admin-card hidden md:block overflow-hidden rounded-[22px]">
+        <div className="overflow-x-auto">
+          <table className="w-full border-collapse text-left text-sm">
+            <thead>
+              <tr className="border-b border-hh-line bg-hh-paper">
                 {columns.map(col => (
-                  <td
+                  <th
                     key={col.key}
-                    className={`px-4 py-3 align-middle text-hh-ink ${col.align === 'right' ? 'text-right tabular-nums' : ''}`}
+                    className={`px-5 py-3 text-xs font-medium text-hh-sub ${col.align === 'right' ? 'text-right' : 'text-left'}`}
                   >
-                    {col.render(row)}
-                  </td>
+                    {col.header}
+                  </th>
                 ))}
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody className="divide-y divide-hh-line">
+              {rows.map(row => (
+                <tr
+                  key={rowKey(row)}
+                  onClick={onRowClick ? () => onRowClick(row) : undefined}
+                  className={
+                    onRowClick
+                      ? 'cursor-pointer transition-colors hover:bg-hh-tint/80'
+                      : 'transition-colors hover:bg-hh-tint/50'
+                  }
+                >
+                  {columns.map(col => (
+                    <td
+                      key={col.key}
+                      className={`px-5 py-3.5 align-middle text-hh-ink ${col.align === 'right' ? 'text-right tabular-nums' : ''}`}
+                    >
+                      {col.render(row)}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </div>
 
       <div className="space-y-2.5 md:hidden">
@@ -189,8 +197,8 @@ export function DataTable<T>({
           <div
             key={rowKey(row)}
             onClick={onRowClick ? () => onRowClick(row) : undefined}
-            className={`rounded-xl border border-hh-line bg-hh-surface p-3.5 space-y-2 ${
-              onRowClick ? 'cursor-pointer active:bg-hh-bg' : ''
+            className={`hh-admin-card rounded-[20px] p-4 space-y-2 ${
+              onRowClick ? 'cursor-pointer active:bg-hh-tint' : ''
             }`}
           >
             {columns.map(col => (
@@ -221,23 +229,23 @@ export function SplitDrawer({
 }) {
   if (!open) return null;
   return (
-    <div className="fixed inset-0 z-50 flex justify-end bg-black/40">
-      <div className="flex h-full w-full max-w-xl flex-col border-l border-hh-line bg-hh-surface">
-        <div className="flex items-start justify-between gap-3 border-b border-hh-line px-5 py-4">
+    <div className="hh-admin-backdrop-enter fixed inset-0 z-50 flex justify-end bg-black/35 backdrop-blur-[2px]">
+      <div className="hh-admin-drawer-right flex h-full w-full max-w-xl flex-col border-l border-hh-line bg-hh-surface shadow-2xl">
+        <div className="flex items-start justify-between gap-3 border-b border-hh-line px-6 py-5">
           <div>
-            <h2 className="text-base font-semibold text-hh-ink">{title}</h2>
+            <h2 className="text-lg font-semibold tracking-tight text-hh-ink">{title}</h2>
             {subtitle && <p className="mt-0.5 text-xs text-hh-sub">{subtitle}</p>}
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-hh-line text-hh-sub hover:bg-hh-bg hover:text-hh-ink cursor-pointer"
+            className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-hh-line text-hh-sub transition-colors hover:bg-hh-tint hover:text-hh-ink cursor-pointer"
             aria-label="Close panel"
           >
             <X className="h-4 w-4" strokeWidth={1.5} />
           </button>
         </div>
-        <div className="flex-1 overflow-y-auto p-5">{children}</div>
+        <div className="flex-1 overflow-y-auto p-6">{children}</div>
       </div>
     </div>
   );
@@ -262,8 +270,8 @@ export function ReasonModal({
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4">
-      <div className="w-full max-w-md rounded-xl border border-hh-line bg-hh-surface p-5 space-y-4">
+    <div className="hh-admin-backdrop-enter fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 backdrop-blur-[2px]">
+      <div className="hh-admin-card hh-admin-modal-enter w-full max-w-md rounded-[24px] p-6 space-y-4">
         <div>
           <h3 className="text-base font-semibold text-hh-ink">{title}</h3>
           <p className="mt-1 text-sm text-hh-sub">{description}</p>
@@ -275,7 +283,7 @@ export function ReasonModal({
             value={reason}
             onChange={e => setReason(e.target.value)}
             placeholder="e.g. Investigating dispute DSP-108"
-            className="mt-1.5 w-full rounded-lg border border-hh-line bg-hh-bg p-2.5 text-sm text-hh-ink focus:border-hh-primary focus:outline-none"
+            className="mt-1.5 w-full rounded-2xl border border-hh-line bg-hh-paper p-3 text-sm text-hh-ink focus:border-hh-ink/40 focus:outline-none"
           />
         </div>
         <div className="flex items-center justify-end gap-2">
@@ -285,7 +293,7 @@ export function ReasonModal({
               setReason('');
               onCancel();
             }}
-            className="h-9 rounded-lg border border-hh-line px-3.5 text-sm font-medium text-hh-ink hover:bg-hh-bg cursor-pointer"
+            className="h-9 rounded-full border border-hh-line px-4 text-sm font-medium text-hh-ink transition-colors hover:bg-hh-tint cursor-pointer"
           >
             Cancel
           </button>
@@ -296,7 +304,7 @@ export function ReasonModal({
               onConfirm(reason.trim());
               setReason('');
             }}
-            className="h-9 rounded-lg bg-hh-primary px-3.5 text-sm font-medium text-white disabled:opacity-40 cursor-pointer"
+            className="hh-admin-cta h-9 rounded-full px-4 text-sm font-medium disabled:opacity-40 cursor-pointer"
           >
             {confirmLabel}
           </button>
