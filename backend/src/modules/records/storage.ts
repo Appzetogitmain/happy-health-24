@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 
 export const ALLOWED_MIME_TYPES = new Set([
@@ -13,7 +14,14 @@ export const MAX_UPLOAD_BYTES = 10 * 1024 * 1024; // 10 MB
 
 export function getUploadRoot(source: NodeJS.ProcessEnv = process.env): string {
   const configured = source.UPLOAD_DIR?.trim();
-  return path.resolve(configured || path.join(process.cwd(), 'storage', 'uploads'));
+  if (configured) {
+    return path.resolve(configured);
+  }
+  // shortcut: Vercel filesystem is read-only outside /tmp (ephemeral); switch to S3/R2/Blob for persistent uploads.
+  if (source.VERCEL) {
+    return path.join(os.tmpdir(), 'happyhealth24-uploads');
+  }
+  return path.resolve(path.join(process.cwd(), 'storage', 'uploads'));
 }
 
 export function resolveSafeStoragePath(rootDir: string, storageKey: string): string {

@@ -111,7 +111,7 @@ export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> 
 }
 
 export function isApiConfigured(): boolean {
-  return API_BASE.length > 0;
+  return Boolean(import.meta.env.VITE_API_BASE_URL);
 }
 
 export type SessionAccount = {
@@ -621,6 +621,167 @@ export function fetchAdminUsers(signal?: AbortSignal): Promise<CursorListRespons
 
 export function fetchAdminRiders(signal?: AbortSignal): Promise<CursorListResponse<AdminRiderItem>> {
   return apiFetch<CursorListResponse<AdminRiderItem>>('/api/v1/admin/riders', { signal });
+}
+
+export type AdminUserDetail = {
+  id: string;
+  displayName: string;
+  phone: string | null;
+  email: string | null;
+  username: string | null;
+  status: 'active' | 'suspended' | 'deactivated';
+  deactivationReason: string;
+  deactivatedAt: string | null;
+  version: number;
+  createdAt: string | null;
+  updatedAt: string | null;
+  stats: {
+    totalBookings: number;
+    activeBookings: number;
+    completedBookings: number;
+    cancelledBookings: number;
+    grossSpentMinor: number;
+    refundsTotalMinor: number;
+    openSosCount: number;
+    openCasesCount: number;
+    pendingPrivacyCount: number;
+  };
+  profile: {
+    id: string;
+    fullName: string;
+    dob: string | null;
+    gender: string | null;
+    contactPhone: string | null;
+    bloodGroup: string | null;
+    isMinor: boolean;
+    emergencyContact: { name: string; phone: string; relation: string };
+  } | null;
+  familyMembers: Array<{ id: string; kind: string; fullName: string; dob: string | null; gender: string | null; bloodGroup: string | null; isMinor: boolean }>;
+  familyLinks: Array<{ id: string; relationship: string; status: string; ownerName: string; delegateName: string; isMinorGuardian: boolean; scopes: string[] }>;
+  addresses: Array<{ id: string; label: string; line1: string; line2: string; city: string; state: string; postalCode: string; isDefault: boolean }>;
+  bookings: Array<{
+    id: string;
+    displayRef: string;
+    category: string;
+    status: string;
+    paymentStatus: string;
+    orgName: string;
+    branchName: string;
+    patientName: string;
+    items: Array<{ name: string; qty: number; unitPriceMinor: number }>;
+    amounts: { subtotalMinor: number; platformFeeMinor: number; deliveryFeeMinor: number; taxMinor: number; totalMinor: number };
+    scheduledStartAt: string | null;
+    cancellationReason: string;
+    refundAmountMinor: number;
+    createdAt: string | null;
+  }>;
+  payments: Array<{ id: string; bookingRef: string; method: string; provider: string; status: string; amountMinor: number; externalRef: string | null; capturedAt: string | null; createdAt: string | null }>;
+  refunds: Array<{ id: string; bookingRef: string; amountMinor: number; status: string; reason: string; createdAt: string | null }>;
+  sosIncidents: Array<{ id: string; status: string; recipientCount: number; hasLocation: boolean; createdAt: string | null; closedAt: string | null }>;
+  reviews: Array<{ id: string; bookingRef: string; orgName: string; practitionerName: string; rating: number; comment: string; reply: string; createdAt: string | null }>;
+  supportCases: Array<{ id: string; kind: string; status: string; subject: string; bookingRef: string | null; messageCount: number; resolutionNote: string; createdAt: string | null }>;
+  privacyRequests: Array<{ id: string; type: string; status: string; reason: string; holdReason: string; requestedAt: string; resolvedAt: string | null }>;
+  auditLogs: Array<{ id: string; actorContext: string; actorId: string; action: string; reason: string; occurredAt: string }>;
+};
+
+export type AdminRiderDetail = {
+  id: string;
+  displayName: string;
+  phone: string | null;
+  email: string | null;
+  username: string | null;
+  status: 'active' | 'suspended' | 'deactivated';
+  deactivationReason: string;
+  deactivatedAt: string | null;
+  version: number;
+  createdAt: string | null;
+  updatedAt: string | null;
+  stats: {
+    totalJobs: number;
+    activeJobs: number;
+    completedJobs: number;
+    codCollectedMinor: number;
+    codDueMinor: number;
+    totalTrips: number;
+    activeTrips: number;
+    completedTrips: number;
+    approvedDocs: number;
+    pendingDocs: number;
+    rejectedDocs: number;
+  };
+  memberships: Array<{
+    id: string;
+    organizationId: string;
+    orgName: string;
+    orgStatus: string;
+    role: string;
+    status: string;
+    branchNames: string[];
+    permissions: string[];
+    createdAt: string | null;
+  }>;
+  vehicles: Array<{
+    id: string;
+    orgName: string;
+    branchName: string;
+    registrationNumber: string;
+    vehicleType: string;
+    capabilities: string[];
+    verificationStatus: string;
+    fitnessExpiryDate: string | null;
+    insuranceExpiryDate: string | null;
+    active: boolean;
+    suspended: boolean;
+  }>;
+  documents: Array<{
+    id: string;
+    documentType: string;
+    documentNumber: string;
+    externalCheckStatus: string;
+    attachmentId: string | null;
+    downloadUrl: string | null;
+    expiryDate: string | null;
+    reviewStatus: string;
+    reviewNotes: string;
+    version: number;
+    submittedAt: string;
+    reviewedAt: string | null;
+  }>;
+  jobs: Array<{
+    id: string;
+    bookingRef: string;
+    orgName: string;
+    jobType: string;
+    status: string;
+    currentStageId: string;
+    vehicleReg: string | null;
+    codAmountMinor: number;
+    codCollectedMinor: number;
+    evidenceCount: number;
+    completedAt: string | null;
+    createdAt: string | null;
+  }>;
+  trips: Array<{
+    id: string;
+    bookingRef: string;
+    orgName: string;
+    requestKind: string;
+    status: string;
+    vehicleReg: string | null;
+    fareEstimateMinor: number;
+    finalFareMinor: number | null;
+    fareStatus: string;
+    createdAt: string | null;
+  }>;
+  auditLogs: Array<{ id: string; actorContext: string; actorId: string; action: string; reason: string; occurredAt: string }>;
+};
+
+export function fetchAdminUserDetail(accountId: string, signal?: AbortSignal): Promise<AdminUserDetail> {
+  return apiFetch<AdminUserDetail>(`/api/v1/admin/users/${accountId}`, { signal });
+}
+
+export function fetchAdminRiderDetail(accountId: string, signal?: AbortSignal): Promise<AdminRiderDetail> {
+  return apiFetch<AdminRiderDetail>(`/api/v1/admin/riders/${accountId}`, { signal });
 }
 
 export function fetchAdminTrips(signal?: AbortSignal): Promise<{ items: AdminTripItem[] }> {

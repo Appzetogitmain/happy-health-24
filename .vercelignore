@@ -1,0 +1,11 @@
+.env
+.env.*
+dist/
+*.tsbuildinfo
+backend/storage/
+apps/
+docs/
+.agents/
+.claude/
+.vscode/
+google-services*.json

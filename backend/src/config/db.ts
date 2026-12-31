@@ -14,7 +14,17 @@ export function getDatabaseState(): DatabaseState {
   return STATE_MAP[mongoose.connection.readyState] ?? 'disconnected';
 }
 
+let pendingConnect: Promise<typeof mongoose> | null = null;
+
 export async function connectDatabase(uri: string = env.MONGODB_URI): Promise<void> {
+  if (mongoose.connection.readyState === 1) {
+    return;
+  }
+  if (pendingConnect) {
+    await pendingConnect;
+    return;
+  }
+
   mongoose.set('strictQuery', true);
   mongoose.set('autoIndex', !env.isProduction);
 
@@ -36,9 +46,14 @@ export async function connectDatabase(uri: string = env.MONGODB_URI): Promise<vo
     });
   }
 
-  await mongoose.connect(uri, {
-    serverSelectionTimeoutMS: 5000,
-  });
+  pendingConnect = mongoose
+    .connect(uri, {
+      serverSelectionTimeoutMS: 5000,
+    })
+    .finally(() => {
+      pendingConnect = null;
+    });
+  await pendingConnect;
 }
 
 export async function disconnectDatabase(): Promise<void> {

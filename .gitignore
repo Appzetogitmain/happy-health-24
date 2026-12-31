@@ -47,4 +47,5 @@ docs/design/canvas-source/
 # Generated
 *.tsbuildinfo
 .expo/
+.vercel/
 config.bat

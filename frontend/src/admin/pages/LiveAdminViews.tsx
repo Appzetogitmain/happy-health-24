@@ -1850,7 +1850,9 @@ export function LiveUsersView() {
                 return (
                   <tr key={u.id} className="border-b border-hh-line last:border-0 hover:bg-hh-bg/40 align-top">
                     <td className="px-4 py-3">
-                      <div className="font-medium text-hh-ink">{u.displayName || '—'}</div>
+                      <Link to={`/admin/users/${u.id}`} className="font-medium text-hh-link hover:underline">
+                        {u.displayName || '—'}
+                      </Link>
                       <div className="mt-0.5 text-xs tabular-nums text-hh-sub">#{u.id.slice(-6)}</div>
                     </td>
                     <td className="px-4 py-3 text-xs tabular-nums text-hh-sub">{contact || '—'}</td>
@@ -2181,7 +2183,9 @@ export function LiveRidersView() {
                 return (
                   <tr key={r.id} className="border-b border-hh-line last:border-0 hover:bg-hh-bg/40 align-top">
                     <td className="px-4 py-3">
-                      <div className="font-medium text-hh-ink">{r.displayName || '—'}</div>
+                      <Link to={`/admin/riders/${r.id}`} className="font-medium text-hh-link hover:underline">
+                        {r.displayName || '—'}
+                      </Link>
                       <div className="mt-0.5 text-xs tabular-nums text-hh-sub">#{r.id.slice(-6)}</div>
                     </td>
                     <td className="px-4 py-3 text-xs tabular-nums text-hh-sub">{contact || '—'}</td>

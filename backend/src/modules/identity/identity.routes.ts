@@ -24,6 +24,7 @@ import { PatientAddress, PatientProfile } from '../patients/patients.model.js';
 import { ProviderOrg, Vehicle } from '../providers/providers.model.js';
 import { DocumentSubmission } from '../providers/verification.model.js';
 import { AmbulanceTrip, SosIncident } from '../services/services.model.js';
+import { fetchAdminRiderDetail, fetchAdminUserDetail } from './accountDetail.js';
 import { Account, DeviceToken, OrgMembership, Session } from './identity.model.js';
 import {
   authenticateWithCredentials,
@@ -992,6 +993,26 @@ router.get(
       nextCursor: page.nextCursor,
       hasMore: page.hasMore,
     });
+  },
+);
+
+router.get(
+  '/admin/users/:accountId',
+  requireAuth(['admin']),
+  requirePermission('patients.read'),
+  async (req, res) => {
+    const accountId = objectIdSchema.parse(req.params.accountId);
+    res.status(200).json(await fetchAdminUserDetail(accountId));
+  },
+);
+
+router.get(
+  '/admin/riders/:accountId',
+  requireAuth(['admin']),
+  requirePermission('providers.read'),
+  async (req, res) => {
+    const accountId = objectIdSchema.parse(req.params.accountId);
+    res.status(200).json(await fetchAdminRiderDetail(accountId));
   },
 );
 

@@ -10,6 +10,7 @@ import { DirectoriesAndBloodPage } from './pages/DirectoriesAndBloodPage';
 import { DisputesSupportPage } from './pages/DisputesSupportPage';
 import { BookingDetailPage, CampDetailPage, ConciergeDetailPage, CustomerDetailPage, DeletionDetailPage, DisputeDetailPage, IncidentDetailPage, PartnerAdDetailPage, PartnerDetailPage, RefundDetailPage, ReviewDetailPage, RiderDetailPage, SettlementDetailPage, SupportTicketDetailPage, TripDetailPage } from './pages/EntityDetailPages';
 import { FinancePage } from './pages/FinancePage';
+import { LiveRiderDetailPage, LiveUserDetailPage } from './pages/AccountDetailPages';
 import { LiveEmptyDirectoryView } from './pages/LiveAdminViews';
 import { ConciergePage, EscalationsPage, LiveTripsPage } from './pages/OperationsSubPages';
 import { PartnersPage, RidersPage, UsersPage } from './pages/PeopleDirectoriesPage';
@@ -41,6 +42,11 @@ function RoleGuard({
     return <LiveEmptyDirectoryView title="Record detail" />;
   }
   return element;
+}
+
+function LiveOrDemoRoute({ live, demo }: { live: React.ReactElement; demo: React.ReactElement }) {
+  const { authMode } = useAdmin();
+  return authMode === 'server' ? live : demo;
 }
 
 function ProtectedAdminShell() {
@@ -78,10 +84,10 @@ export function AdminRoutes() {
           <Route path="partners/:id" element={<RoleGuard demoOnly section="partners" element={<PartnerDetailPage />} />} />
           <Route path="branches/:id" element={<RoleGuard demoOnly section="partners" element={<BranchDetailPage />} />} />
           <Route path="riders" element={<RoleGuard section="riders" element={<RidersPage />} />} />
-          <Route path="riders/:id" element={<RoleGuard demoOnly section="riders" element={<RiderDetailPage />} />} />
+          <Route path="riders/:id" element={<RoleGuard section="riders" element={<LiveOrDemoRoute live={<LiveRiderDetailPage />} demo={<RiderDetailPage />} />} />} />
           <Route path="vehicles/:id" element={<RoleGuard demoOnly section="riders" element={<VehicleDetailPage />} />} />
           <Route path="users" element={<RoleGuard section="users" element={<UsersPage />} />} />
-          <Route path="users/:id" element={<RoleGuard demoOnly section="users" element={<CustomerDetailPage />} />} />
+          <Route path="users/:id" element={<RoleGuard section="users" element={<LiveOrDemoRoute live={<LiveUserDetailPage />} demo={<CustomerDetailPage />} />} />} />
           <Route path="family/:id" element={<RoleGuard demoOnly section="users" element={<FamilyMemberDetailPage />} />} />
           <Route path="bookings" element={<RoleGuard section="bookings" element={<BookingsPage />} />} />
           <Route path="bookings/:id" element={<RoleGuard demoOnly section="bookings" element={<BookingDetailPage />} />} />
