@@ -7,7 +7,6 @@ import {
   BookOpen,
   Building2,
   CalendarCheck,
-  ChevronDown,
   ClipboardCheck,
   Droplets,
   ExternalLink,
@@ -50,7 +49,6 @@ interface NavItem {
 interface NavGroup {
   id: string;
   label: string;
-  collapsible?: boolean;
   items: NavItem[];
 }
 
@@ -58,7 +56,6 @@ const NAV_GROUPS: NavGroup[] = [
   {
     id: 'core',
     label: 'Workspace',
-    collapsible: false,
     items: [
       { to: '/admin', label: 'Dashboard', section: 'dashboard', icon: LayoutDashboard, end: true },
       { to: '/admin/verification', label: 'Verification queue', section: 'verification', icon: ClipboardCheck },
@@ -70,7 +67,6 @@ const NAV_GROUPS: NavGroup[] = [
   {
     id: 'operations',
     label: 'Operations',
-    collapsible: true,
     items: [
       { to: '/admin/bookings', label: 'Bookings', section: 'bookings', icon: CalendarCheck },
       { to: '/admin/concierge', label: 'Care concierge', section: 'concierge', icon: Headphones },
@@ -82,7 +78,6 @@ const NAV_GROUPS: NavGroup[] = [
   {
     id: 'services-r1',
     label: 'Services (Release 1)',
-    collapsible: true,
     items: SERVICE_ADMIN_LIST.filter(s => s.release === 1).map(s => ({
       to: `/admin/services/${s.slug}`,
       label: s.shortTitle,
@@ -93,7 +88,6 @@ const NAV_GROUPS: NavGroup[] = [
   {
     id: 'services-r2',
     label: 'Services (Release 2)',
-    collapsible: true,
     items: SERVICE_ADMIN_LIST.filter(s => s.release === 2).map(s => ({
       to: `/admin/services/${s.slug}`,
       label: s.shortTitle,
@@ -104,7 +98,6 @@ const NAV_GROUPS: NavGroup[] = [
   {
     id: 'finance',
     label: 'Finance & disputes',
-    collapsible: true,
     items: [
       { to: '/admin/finance/settlements', label: 'Settlements & fees', section: 'finance', icon: IndianRupee },
       { to: '/admin/finance/commercial', label: 'Commercial programs', section: 'finance', icon: IndianRupee },
@@ -115,7 +108,6 @@ const NAV_GROUPS: NavGroup[] = [
   {
     id: 'platform',
     label: 'Content & platform',
-    collapsible: true,
     items: [
       { to: '/admin/content/languages', label: 'Languages & content', section: 'content', icon: Languages },
       { to: '/admin/directories', label: 'Directories & blood', section: 'directories', icon: Droplets },
@@ -145,13 +137,6 @@ export function AdminLayout() {
   const [searchFocused, setSearchFocused] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
-  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({
-    operations: false,
-    finance: false,
-    'services-r1': false,
-    'services-r2': false,
-    platform: false,
-  });
 
   const navigate = useNavigate();
   const location = useLocation();
@@ -184,14 +169,8 @@ export function AdminLayout() {
     return actions.filter(a => canAccessSection(auth.role, a.section));
   }, [auth.role]);
 
-  // Keep active accordion group expanded and glide viewport back to top on page change
+  // Glide viewport back to top on page change
   useEffect(() => {
-    for (const group of NAV_GROUPS) {
-      if (!group.collapsible) continue;
-      if (group.items.some(item => location.pathname === item.to || location.pathname.startsWith(`${item.to}/`))) {
-        setOpenGroups(prev => (prev[group.id] ? prev : { ...prev, [group.id]: true }));
-      }
-    }
     if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
@@ -211,10 +190,6 @@ export function AdminLayout() {
   }, []);
 
   const pageTitle = resolvePageTitle(location.pathname);
-
-  const toggleGroup = (id: string) => {
-    setOpenGroups(prev => ({ ...prev, [id]: !prev[id] }));
-  };
 
   const renderSidebar = (compact: boolean) => (
     <div className="hh-admin-sidebar flex h-full flex-col text-white">
@@ -261,85 +236,71 @@ export function AdminLayout() {
           const visibleItems = group.items.filter(item => canAccessSection(auth.role, item.section));
           if (visibleItems.length === 0) return null;
 
-          const isOpen = !group.collapsible || compact || Boolean(openGroups[group.id]);
-
           return (
             <div key={group.id} className="space-y-1">
-              {group.collapsible && !compact && (
-                <button
-                  type="button"
-                  onClick={() => toggleGroup(group.id)}
-                  className="flex w-full items-center justify-between rounded-full px-3.5 py-2 text-xs font-medium text-zinc-400 transition-colors hover:text-white cursor-pointer"
-                >
-                  <span>{group.label}</span>
-                  <ChevronDown
-                    className={`h-3.5 w-3.5 transition-transform duration-150 ${
-                      isOpen ? 'rotate-180' : ''
-                    }`}
-                    strokeWidth={1.5}
-                  />
-                </button>
+              {group.id !== 'core' && !compact && (
+                <div className="px-3.5 pt-2 pb-1 text-xs font-medium text-zinc-500">
+                  {group.label}
+                </div>
               )}
 
-              {compact && group.collapsible && (
+              {compact && group.id !== 'core' && (
                 <div className="mx-2 my-1.5 h-px bg-white/10" />
               )}
 
-              {isOpen && (
-                <div className="space-y-0.5">
-                  {visibleItems.map(item => {
-                    const Icon = item.icon;
-                    return (
-                      <NavLink
-                        key={item.to}
-                        to={item.to}
-                        end={item.end}
-                        onClick={() => setDrawerOpen(false)}
-                        title={compact ? item.label : undefined}
-                        aria-label={item.label}
-                        className={({ isActive }) =>
-                          [
-                            'relative flex h-10 items-center rounded-full text-[13px] font-medium transition-colors',
-                            compact ? 'justify-center px-0' : 'justify-between px-3.5',
-                            isActive
-                              ? 'hh-admin-nav-active'
-                              : 'text-zinc-400 hover:bg-white/[0.08] hover:text-white',
-                          ].join(' ')
-                        }
-                      >
-                        {({ isActive }) => (
-                          <>
-                            <span className={`flex items-center ${compact ? '' : 'gap-3 truncate'}`}>
-                              <span className="flex w-4 shrink-0 items-center justify-center">
-                                <Icon className="h-[17px] w-[17px]" strokeWidth={1.5} />
-                              </span>
-                              {!compact && <span className="truncate">{item.label}</span>}
+              <div className="space-y-0.5">
+                {visibleItems.map(item => {
+                  const Icon = item.icon;
+                  return (
+                    <NavLink
+                      key={item.to}
+                      to={item.to}
+                      end={item.end}
+                      onClick={() => setDrawerOpen(false)}
+                      title={compact ? item.label : undefined}
+                      aria-label={item.label}
+                      className={({ isActive }) =>
+                        [
+                          'relative flex h-10 items-center rounded-full text-[13px] font-medium transition-colors',
+                          compact ? 'justify-center px-0' : 'justify-between px-3.5',
+                          isActive
+                            ? 'hh-admin-nav-active'
+                            : 'text-zinc-400 hover:bg-white/[0.08] hover:text-white',
+                        ].join(' ')
+                      }
+                    >
+                      {({ isActive }) => (
+                        <>
+                          <span className={`flex items-center ${compact ? '' : 'gap-3 truncate'}`}>
+                            <span className="flex w-4 shrink-0 items-center justify-center">
+                              <Icon className="h-[17px] w-[17px]" strokeWidth={1.5} />
                             </span>
-                            {!compact && item.section === 'verification' && pendingVerifications > 0 && (
-                              <span
-                                className={`ml-2 inline-flex min-w-5 items-center justify-center rounded-full px-1.5 py-0.5 text-[11px] font-medium tabular-nums ${
-                                  isActive
-                                    ? 'bg-white/20 text-white'
-                                    : 'bg-[#FB0A11]/20 text-[#FF8A8E]'
-                                }`}
-                              >
-                                {pendingVerifications}
-                              </span>
-                            )}
-                            {compact && item.section === 'verification' && pendingVerifications > 0 && (
-                              <span
-                                className={`absolute right-2.5 top-2.5 h-1.5 w-1.5 rounded-full ${
-                                  isActive ? 'bg-white' : 'bg-[#FB0A11]'
-                                }`}
-                              />
-                            )}
-                          </>
-                        )}
-                      </NavLink>
-                    );
-                  })}
-                </div>
-              )}
+                            {!compact && <span className="truncate">{item.label}</span>}
+                          </span>
+                          {!compact && item.section === 'verification' && pendingVerifications > 0 && (
+                            <span
+                              className={`ml-2 inline-flex min-w-5 items-center justify-center rounded-full px-1.5 py-0.5 text-[11px] font-medium tabular-nums ${
+                                isActive
+                                  ? 'bg-white/20 text-white'
+                                  : 'bg-[#FB0A11]/20 text-[#FF8A8E]'
+                              }`}
+                            >
+                              {pendingVerifications}
+                            </span>
+                          )}
+                          {compact && item.section === 'verification' && pendingVerifications > 0 && (
+                            <span
+                              className={`absolute right-2.5 top-2.5 h-1.5 w-1.5 rounded-full ${
+                                isActive ? 'bg-white' : 'bg-[#FB0A11]'
+                              }`}
+                            />
+                          )}
+                        </>
+                      )}
+                    </NavLink>
+                  );
+                })}
+              </div>
             </div>
           );
         })}
