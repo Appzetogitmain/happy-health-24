@@ -41,6 +41,7 @@ import {
   fetchAdminReconciliation,
   reviewAdminEnrollment,
   reviewAdminProvider,
+  suspendAdminProviderOrg,
   type AdminProviderFullDetail,
   fetchAdminRiders,
   fetchAdminSos,
@@ -1087,6 +1088,25 @@ export function LiveProvidersView({ mode = 'all' }: { mode?: 'all' | 'active' | 
     }
   };
 
+  const toggleOrgActive = async (suspended: boolean) => {
+    if (!selected) return;
+    setBusy(true);
+    setError('');
+    setMsg('');
+    try {
+      const reason = notes.trim() || (suspended ? 'Marked inactive by admin' : 'Reactivated by admin');
+      await suspendAdminProviderOrg(selected.id, suspended, reason);
+      setMsg(`Partner "${selected.displayName}" marked ${suspended ? 'inactive' : 'active'}.`);
+      setNotes('');
+      loadList();
+      await openPartner(selected.id);
+    } catch (e) {
+      setError(errMsg(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const actEnrollment = async (enrollmentId: string, decision: 'approved' | 'rejected') => {
     if (!selected) return;
     setBusy(true);
@@ -1266,6 +1286,7 @@ export function LiveProvidersView({ mode = 'all' }: { mode?: 'all' | 'active' | 
           busy={busy}
           onBack={() => setSelected(null)}
           onActOrg={decision => void actOrg(decision)}
+          onToggleActive={suspended => void toggleOrgActive(suspended)}
           onActEnrollment={(enrollmentId, decision) => void actEnrollment(enrollmentId, decision)}
           onActDoc={(docId, decision) => void actDoc(docId, decision)}
         />

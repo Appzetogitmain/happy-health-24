@@ -67,6 +67,7 @@ export function PartnerFullDetailView({
   busy,
   onBack,
   onActOrg,
+  onToggleActive,
   onActEnrollment,
   onActDoc,
 }: {
@@ -77,6 +78,7 @@ export function PartnerFullDetailView({
   busy: boolean;
   onBack: () => void;
   onActOrg: (decision: 'approved' | 'rejected' | 'changes_requested') => void;
+  onToggleActive: (suspended: boolean) => void;
   onActEnrollment: (enrollmentId: string, decision: 'approved' | 'rejected') => void;
   onActDoc: (docId: string, decision: 'approved' | 'rejected') => void;
 }) {
@@ -187,7 +189,7 @@ export function PartnerFullDetailView({
           <input
             value={notes}
             onChange={e => setNotes(e.target.value)}
-            placeholder="Optional review notes / rejection reason"
+            placeholder={selected.status === 'active' ? 'Optional reason to make inactive / request changes' : 'Optional review notes / rejection reason'}
             className="flex-1 min-w-[220px] rounded-lg border border-hh-line bg-hh-bg px-3 py-2 text-xs text-hh-ink"
           />
           {(isInactive || hasPending) && (
@@ -208,7 +210,16 @@ export function PartnerFullDetailView({
           >
             Request changes
           </button>
-          {selected.status !== 'suspended' && (
+          {selected.status === 'active' ? (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => onToggleActive(true)}
+              className="rounded-lg bg-hh-red px-4 py-2 text-xs font-medium text-white cursor-pointer disabled:opacity-50"
+            >
+              Make inactive
+            </button>
+          ) : selected.status !== 'suspended' && (
             <button
               type="button"
               disabled={busy}

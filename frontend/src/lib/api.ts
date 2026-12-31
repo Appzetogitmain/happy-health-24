@@ -1017,6 +1017,17 @@ export function reviewAdminProvider(
   });
 }
 
+export function suspendAdminProviderOrg(
+  orgId: string,
+  suspended: boolean,
+  reason: string,
+): Promise<{ subjectType: string; subjectId: string; suspended: boolean }> {
+  return apiFetch(`/api/v1/admin/providers/org/${orgId}/suspend`, {
+    method: 'POST',
+    body: JSON.stringify({ suspended, reason }),
+  });
+}
+
 export function reviewAdminEnrollment(
   enrollmentId: string,
   decision: 'approved' | 'rejected' | 'changes_requested',

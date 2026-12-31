@@ -14,6 +14,7 @@
     "seed:dev-policies": "node dist/db/seedDevPolicies.js",
     "seed:dev-e2e": "node dist/db/seedDevE2E.js",
     "seed:admin": "node dist/db/seedAdmin.js",
+    "seed:admin-demo": "node dist/db/seedAdminDemo.js",
     "test": "npm run build && node --test test/*.test.mjs",
     "test:integration": "npm run build && node --test test/integration/*.test.mjs"
   },

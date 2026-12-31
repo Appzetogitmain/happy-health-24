@@ -1035,10 +1035,40 @@ router.post(
     const auth = getAuth(res);
     const { params, body } = getValidated<typeof suspendSchema>(res);
     if (params.subjectType === 'org') {
-      await ProviderOrg.updateOne(
-        { _id: params.subjectId },
-        { $set: { status: body.suspended ? 'suspended' : 'active', suspensionReason: body.reason } },
+      const updated = await ProviderOrg.findByIdAndUpdate(
+        params.subjectId,
+        {
+          $set: {
+            status: body.suspended ? 'suspended' : 'active',
+            suspensionReason: body.suspended ? body.reason : '',
+          },
+          $inc: { version: 1 },
+        },
+        { new: true },
       );
+      if (!updated) throw new HttpError(404, 'Organization not found', undefined, 'NOT_FOUND');
+
+      if (body.suspended) {
+        const members = await OrgMembership.find({ organizationId: updated._id, status: 'active' })
+          .select('accountId')
+          .lean();
+        const accountIdsToRevoke = [
+          ...new Set([updated.ownerAccountId.toString(), ...members.map(m => m.accountId.toString())]),
+        ];
+        await Promise.all([
+          Branch.updateMany({ organizationId: updated._id }, { $set: { online: false } }),
+          ServiceEnrollment.updateMany({ organizationId: updated._id }, { $set: { online: false } }),
+          ...accountIdsToRevoke.map(id => revokeAllSessionsForAccount(id, 'provider_org_suspended')),
+        ]);
+      } else {
+        await Promise.all([
+          Branch.updateMany({ organizationId: updated._id, suspended: false }, { $set: { online: true } }),
+          ServiceEnrollment.updateMany(
+            { organizationId: updated._id, verificationStatus: 'approved', suspended: false },
+            { $set: { online: true } },
+          ),
+        ]);
+      }
     } else if (params.subjectType === 'branch') {
       await Branch.updateOne(
         { _id: params.subjectId },
