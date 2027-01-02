@@ -50,7 +50,7 @@ export function StatCard({
           : 'bg-hh-tint text-hh-sub';
 
   return (
-    <div className="hh-admin-card rounded-[20px] p-5 transition-colors">
+    <div className="hh-admin-card hh-admin-card-rise hh-admin-lift rounded-[20px] p-5 hover:border-hh-ink/20">
       <div className="text-xs font-medium text-hh-sub">{label}</div>
       <div className="mt-2 text-2xl font-semibold tabular-nums tracking-tight text-hh-ink">{value}</div>
       {delta && (
@@ -87,7 +87,7 @@ export function StatusBadge({
     <span
       className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-0.5 text-xs font-medium ${styles[tone]}`}
     >
-      {liveDot && <span className="h-1.5 w-1.5 rounded-full bg-current" />}
+      {liveDot && <span className="hh-admin-live-dot h-1.5 w-1.5 rounded-full bg-current" />}
       {label}
     </span>
   );
@@ -197,8 +197,8 @@ export function DataTable<T>({
           <div
             key={rowKey(row)}
             onClick={onRowClick ? () => onRowClick(row) : undefined}
-            className={`hh-admin-card rounded-[20px] p-4 space-y-2 ${
-              onRowClick ? 'cursor-pointer active:bg-hh-tint' : ''
+            className={`hh-admin-card rounded-[20px] p-4 space-y-2 transition-transform duration-150 ${
+              onRowClick ? 'cursor-pointer active:scale-[0.99] active:bg-hh-tint' : ''
             }`}
           >
             {columns.map(col => (

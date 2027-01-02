@@ -944,6 +944,7 @@ export type AdminProviderFullDetail = {
     submittedAt: string;
     reviewedAt: string | null;
   }>;
+  formSubmissions?: AdminFormSubmissionItem[];
   offerings: Array<{
     id: string;
     branchId: string;
@@ -1232,5 +1233,189 @@ export function saveServiceDocumentRule(
   return apiFetch<ServiceDocumentRule>(`/api/v1/admin/service-document-rules/${encodeURIComponent(category)}`, {
     method: 'PUT',
     body: JSON.stringify({ documents }),
+  });
+}
+
+// ---------- Dynamic Service Onboarding Form Builder ----------
+
+export type ServiceFormFieldType =
+  | 'text'
+  | 'textarea'
+  | 'number'
+  | 'phone'
+  | 'email'
+  | 'date'
+  | 'dropdown'
+  | 'radio'
+  | 'checkbox'
+  | 'multiselect'
+  | 'toggle'
+  | 'file'
+  | 'document_card';
+
+export type FormFieldOption = { value: string; label: string };
+
+export type FormFieldCondition = {
+  fieldKey: string;
+  operator: 'eq' | 'neq' | 'in' | 'truthy';
+  value?: string | number | boolean | string[];
+};
+
+export type FormFieldFileConfig = {
+  acceptedMime?: ('application/pdf' | 'image/jpeg' | 'image/png' | 'image/webp')[];
+  maxSizeMb?: number;
+  allowCamera?: boolean;
+  allowGallery?: boolean;
+  requiresDocNumber?: boolean;
+  requiresExpiry?: boolean;
+};
+
+export type FormFieldValidation = {
+  minLength?: number;
+  maxLength?: number;
+  min?: number;
+  max?: number;
+  pattern?: string;
+  patternMessage?: string;
+  noPastDate?: boolean;
+};
+
+export type ServiceFormFieldDef = {
+  key: string;
+  label: string;
+  type: ServiceFormFieldType;
+  required: boolean;
+  order: number;
+  placeholder?: string;
+  helperText?: string;
+  sharedKey?: string | null;
+  options?: FormFieldOption[];
+  fileConfig?: FormFieldFileConfig | null;
+  validation?: FormFieldValidation | null;
+  showWhen?: FormFieldCondition | null;
+};
+
+export type ServiceFormPhaseDef = {
+  id: string;
+  title: string;
+  description?: string;
+  order: number;
+  kind: 'shared_kyc' | 'custom';
+  fields: ServiceFormFieldDef[];
+};
+
+export type ServiceFormSchemaPayload = {
+  title: string;
+  subtitle: string;
+  complianceNote: string;
+  adminChecklist: string[];
+  phases: ServiceFormPhaseDef[];
+};
+
+export type ServiceFormSchemaDto = ServiceFormSchemaPayload & {
+  id?: string;
+  category: string;
+  version: number;
+  status: 'draft' | 'published' | 'default';
+  publishedAt?: string | null;
+  updatedAt?: string | null;
+};
+
+export type AdminServiceFormDetail = {
+  category: string;
+  published: ServiceFormSchemaDto | null;
+  draft: ServiceFormSchemaDto | null;
+  defaultTemplate: ServiceFormSchemaDto | null;
+  versions: Array<{
+    id: string;
+    version: number;
+    status: string;
+    phaseCount: number;
+    fieldCount: number;
+    publishedAt: string | null;
+    updatedAt: string | null;
+  }>;
+};
+
+export type AdminFormSubmissionItem = {
+  id: string;
+  branchId: string;
+  branchName: string;
+  enrollmentId: string;
+  category: string;
+  schemaVersion: number;
+  schemaSnapshot: ServiceFormSchemaPayload;
+  values: Record<string, unknown>;
+  status: string;
+  reviewNotes: string;
+  reviewAttachmentId: string | null;
+  reviewAttachmentDownloadUrl: string | null;
+  submittedAt: string | null;
+  reviewedAt: string | null;
+  updatedAt: string | null;
+};
+
+export function fetchAdminServiceForm(category: string): Promise<AdminServiceFormDetail> {
+  return apiFetch<AdminServiceFormDetail>(`/api/v1/admin/service-forms/${encodeURIComponent(category)}`);
+}
+
+export function saveAdminServiceFormDraft(
+  category: string,
+  payload: ServiceFormSchemaPayload,
+): Promise<ServiceFormSchemaDto> {
+  return apiFetch<ServiceFormSchemaDto>(`/api/v1/admin/service-forms/${encodeURIComponent(category)}`, {
+    method: 'PUT',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function publishAdminServiceForm(category: string): Promise<ServiceFormSchemaDto> {
+  return apiFetch<ServiceFormSchemaDto>(`/api/v1/admin/service-forms/${encodeURIComponent(category)}/publish`, {
+    method: 'POST',
+  });
+}
+
+export function seedAdminServiceFormDefaults(category: string): Promise<ServiceFormSchemaDto> {
+  return apiFetch<ServiceFormSchemaDto>(`/api/v1/admin/service-forms/${encodeURIComponent(category)}/seed-defaults`, {
+    method: 'POST',
+  });
+}
+
+export function reviewAdminServiceFormSubmission(
+  submissionId: string,
+  payload: {
+    decision: 'approved' | 'changes_requested' | 'rejected';
+    reason?: string;
+    attachmentId?: string | null;
+  },
+): Promise<{ id: string; status: string; reviewNotes: string; reviewAttachmentId: string | null; reviewedAt: string | null }> {
+  return apiFetch(`/api/v1/admin/service-forms/submissions/${encodeURIComponent(submissionId)}/review`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function uploadAdminAttachment(file: File): Promise<{ id: string; downloadUrl: string }> {
+  const mimeType = (['application/pdf', 'image/jpeg', 'image/png', 'image/webp'].includes(file.type)
+    ? file.type
+    : 'image/jpeg') as 'application/pdf' | 'image/jpeg' | 'image/png' | 'image/webp';
+  const base64Data = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result ?? ''));
+    reader.onerror = () => reject(new Error('Could not read file'));
+    reader.readAsDataURL(file);
+  });
+  const intent = await apiFetch<{ id: string }>('/api/v1/attachments/intents', {
+    method: 'POST',
+    body: JSON.stringify({
+      purpose: 'kyc',
+      fileName: file.name || `review-${Date.now()}`,
+      mimeType,
+      sizeBytes: Math.max(1, file.size),
+    }),
+  });
+  return apiFetch<{ id: string; downloadUrl: string }>(`/api/v1/attachments/${intent.id}/upload`, {
+    method: 'POST',
+    body: JSON.stringify({ base64Data }),
   });
 }

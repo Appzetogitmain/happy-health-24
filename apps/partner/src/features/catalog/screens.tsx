@@ -106,6 +106,7 @@ import {
   toFrontendCategoryId,
 } from '../../lib/serviceDocs';
 import { docStatusOf, STATUS_META } from '../compliance/logic';
+import { DynamicServiceForm } from './DynamicServiceForm';
 
 type OrgEnrollmentItem = Awaited<ReturnType<typeof fetchOrgEnrollmentsApi>>['items'][number];
 type OrgDocItem = Awaited<ReturnType<typeof fetchOrgDocumentsApi>>['items'][number];
@@ -1159,6 +1160,24 @@ export function ChooseServices() {
 // ---------------------------------------------------------------- Tailored Service Details (/setup/[id])
 
 export function ServiceSetup() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const { state } = useStore();
+  const tx = useTx();
+  const cat = id && id in categories ? categories[id as CategoryId] : undefined;
+  if (!cat) {
+    return (
+      <PartnerScreen title={tx('Service not found')}>
+        <Empty image="clipboard" title={tx('This service category does not exist.')} action={tx('Choose services')} onAction={() => router.replace('/choose-services')} />
+      </PartnerScreen>
+    );
+  }
+  if (isMobileApiConfigured() && state.authToken) {
+    return <DynamicServiceForm cat={cat} />;
+  }
+  return <DemoServiceSetup />;
+}
+
+function DemoServiceSetup() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { state, set } = useStore();
   const tx = useTx();

@@ -16,6 +16,8 @@ import {
   type CatalogApiItem,
   type ServiceDocumentItem,
 } from '../../lib/api';
+import { ServiceFormBuilder } from '../components/ServiceFormBuilder';
+import { ServicePoliciesPanel } from '../components/ServicePoliciesPanel';
 import { PageHeader, StatCard, StatusBadge, formatInr } from '../components/ui';
 import { useAdmin } from '../store/adminStore';
 
@@ -388,7 +390,7 @@ function DocumentRulesEditor({ category, title }: { category: string; title: str
   );
 }
 
-type TabKey = 'overview' | 'documents' | 'bookings' | 'catalog' | 'policies' | 'partners';
+type TabKey = 'overview' | 'form' | 'bookings' | 'catalog' | 'policies' | 'partners';
 
 export function ServiceAdminPage() {
   const { slug } = useParams<{ slug: string }>();
@@ -509,10 +511,14 @@ export function ServiceAdminPage() {
             <h2 className="text-sm font-semibold text-hh-ink">Service blueprint</h2>
             <p className="text-xs text-hh-sub">Engine: <span className="font-medium text-hh-ink">{def.engine}</span></p>
             <p className="text-xs text-hh-sub">
-              This service is scheduled for Release 2 after the four core backend categories (Doctors, Pharmacy, Laboratory, Ambulance) launch. You can configure its required documents below right now.
+              This service is scheduled for Release 2. You can design and publish its dynamic partner onboarding form below right now.
             </p>
           </div>
-          <DocumentRulesEditor category={categoryKeyForDef(def)} title={def.shortTitle} />
+          {authMode === 'server' ? (
+            <ServiceFormBuilder category={categoryKeyForDef(def)} title={def.shortTitle} />
+          ) : (
+            <DocumentRulesEditor category={categoryKeyForDef(def)} title={def.shortTitle} />
+          )}
         </div>
       ) : (
         <>
@@ -524,7 +530,7 @@ export function ServiceAdminPage() {
           </div>
 
           <nav className="flex gap-2 overflow-x-auto border-b border-hh-line pb-2">
-            {(['overview', 'documents', 'bookings', 'catalog', 'policies', 'partners'] as const).map(t => (
+            {(['overview', 'form', 'bookings', 'catalog', 'policies', 'partners'] as const).map(t => (
               <button
                 key={t}
                 type="button"
@@ -533,17 +539,27 @@ export function ServiceAdminPage() {
                   tab === t ? 'bg-hh-primary text-white' : 'text-hh-sub hover:bg-hh-bg'
                 }`}
               >
-                {t === 'bookings' && def.backendCategory === 'ambulance' ? 'Trips & Bookings' : t}
+                {t === 'form'
+                  ? 'Onboarding form'
+                  : t === 'bookings' && def.backendCategory === 'ambulance'
+                    ? 'Trips & Bookings'
+                    : t}
               </button>
             ))}
           </nav>
 
-          {tab === 'documents' && (
-            <DocumentRulesEditor category={categoryKeyForDef(def)} title={def.shortTitle} />
+          {tab === 'form' && (
+            <div key="tab-form" className="hh-admin-tab-enter">
+              {authMode === 'server' ? (
+                <ServiceFormBuilder category={categoryKeyForDef(def)} title={def.shortTitle} />
+              ) : (
+                <DocumentRulesEditor category={categoryKeyForDef(def)} title={def.shortTitle} />
+              )}
+            </div>
           )}
 
           {tab === 'overview' && (
-            <div className="grid gap-4 lg:grid-cols-2">
+            <div key="tab-overview" className="hh-admin-tab-enter grid gap-4 lg:grid-cols-2">
               <div className="rounded-xl border border-hh-line bg-hh-surface p-5 space-y-2 text-xs">
                 <h2 className="text-sm font-semibold text-hh-ink">Configuration summary</h2>
                 <p className="text-hh-sub">Engine: <span className="font-medium text-hh-ink">{def.engine}</span></p>
@@ -646,29 +662,27 @@ export function ServiceAdminPage() {
             </div>
           )}
 
-          {tab === 'policies' && (
-            <div className="grid gap-4 lg:grid-cols-3 text-xs">
-              <div className="rounded-xl border border-hh-line bg-hh-surface p-4 space-y-2">
-                <h3 className="text-sm font-semibold text-hh-ink">Pricing policies ({pricingPolicies.length})</h3>
-                {pricingPolicies.map((p, i) => (
-                  <pre key={i} className="rounded bg-hh-bg p-2 overflow-x-auto">{JSON.stringify(p, null, 2)}</pre>
-                ))}
-                {pricingPolicies.length === 0 && <p className="text-hh-sub">Not configured.</p>}
-              </div>
-              <div className="rounded-xl border border-hh-line bg-hh-surface p-4 space-y-2">
-                <h3 className="text-sm font-semibold text-hh-ink">Cancellation policies ({cancelPolicies.length})</h3>
-                {cancelPolicies.map((p, i) => (
-                  <pre key={i} className="rounded bg-hh-bg p-2 overflow-x-auto">{JSON.stringify(p, null, 2)}</pre>
-                ))}
-                {cancelPolicies.length === 0 && <p className="text-hh-sub">Not configured.</p>}
-              </div>
-              <div className="rounded-xl border border-hh-line bg-hh-surface p-4 space-y-2">
-                <h3 className="text-sm font-semibold text-hh-ink">COD policies ({codPolicies.length})</h3>
-                {codPolicies.map((p, i) => (
-                  <pre key={i} className="rounded bg-hh-bg p-2 overflow-x-auto">{JSON.stringify(p, null, 2)}</pre>
-                ))}
-                {codPolicies.length === 0 && <p className="text-hh-sub">Not configured.</p>}
-              </div>
+          {tab === 'policies' && def.backendCategory && (
+            <div key="tab-policies" className="hh-admin-tab-enter">
+              <ServicePoliciesPanel
+              category={def.backendCategory}
+              pricingPolicies={pricingPolicies}
+              cancelPolicies={cancelPolicies}
+              codPolicies={codPolicies}
+              canEdit={authMode === 'server'}
+              onSaved={async message => {
+                const cat = def.backendCategory!;
+                const [pp, cp, cod] = await Promise.all([
+                  fetchAdminPolicies('pricing').catch(() => ({ items: [] })),
+                  fetchAdminPolicies('cancellation').catch(() => ({ items: [] })),
+                  fetchAdminPolicies('cod').catch(() => ({ items: [] })),
+                ]);
+                setPricingPolicies(pp.items.filter(p => p.category === cat));
+                setCancelPolicies(cp.items.filter(p => p.category === cat));
+                setCodPolicies(cod.items.filter(p => p.category === cat));
+                setMsg(message);
+              }}
+            />
             </div>
           )}
 

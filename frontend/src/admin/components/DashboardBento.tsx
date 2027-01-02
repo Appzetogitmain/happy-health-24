@@ -23,14 +23,17 @@ export function KpiMetricsRow({ items }: { items: KpiMetricItem[] }) {
 
   return (
     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-      {items.map(item => {
+      {items.map((item, idx) => {
         const Icon = item.icon;
         const badgeStyle = toneClasses[item.badgeTone ?? 'neutral'];
         const inner = (
-          <div className="hh-admin-card group flex h-full flex-col justify-between rounded-[22px] p-5 transition-[border-color,transform] duration-150 hover:border-hh-ink/20">
+          <div
+            style={{ animationDelay: `${Math.min(idx, 5) * 40}ms` }}
+            className="hh-admin-card hh-admin-card-rise hh-admin-lift group flex h-full flex-col justify-between rounded-[22px] p-5 hover:border-hh-ink/20"
+          >
             <div className="flex items-center justify-between gap-3">
               <span className="text-[13px] font-medium text-hh-sub">{item.label}</span>
-              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-hh-tint text-hh-ink transition-colors group-hover:bg-[#FB0A11]/10 group-hover:text-[#DF0B12] dark:group-hover:text-[#FF8A8E]">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-hh-tint text-hh-ink transition-[background-color,color,transform] duration-200 ease-[cubic-bezier(0.34,1.56,0.64,1)] group-hover:scale-110 group-hover:-rotate-3 group-hover:bg-[#FB0A11]/10 group-hover:text-[#DF0B12] dark:group-hover:text-[#FF8A8E]">
                 <Icon className="h-4 w-4" strokeWidth={1.5} />
               </span>
             </div>
@@ -126,35 +129,47 @@ export function VolumeBarChartCard({
           {subtitle && <p className="mt-1.5 text-xs text-hh-sub">{subtitle}</p>}
         </div>
 
-        {modeOptions && onModeChange && (
-          <div
-            className="inline-flex self-start rounded-full border border-hh-line bg-hh-tint p-1"
-            role="group"
-            aria-label="Chart metric"
-          >
-            {modeOptions.map(opt => {
-              const selected = opt.value === mode;
-              return (
-                <button
-                  key={opt.value}
-                  type="button"
-                  onClick={() => {
-                    setHoveredIndex(null);
-                    onModeChange(opt.value);
-                  }}
-                  aria-pressed={selected}
-                  className={`h-8 rounded-full px-3.5 text-xs font-medium transition-colors cursor-pointer ${
-                    selected
-                      ? 'bg-hh-surface text-hh-ink shadow-xs'
-                      : 'text-hh-sub hover:text-hh-ink'
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              );
-            })}
-          </div>
-        )}
+        {modeOptions && onModeChange && (() => {
+          const activeOptIdx = Math.max(0, modeOptions.findIndex(o => o.value === mode));
+          return (
+            <div
+              className="relative inline-grid self-start rounded-full border border-hh-line bg-hh-tint p-1"
+              style={{ gridTemplateColumns: `repeat(${modeOptions.length}, minmax(0, 1fr))` }}
+              role="group"
+              aria-label="Chart metric"
+            >
+              <span
+                aria-hidden="true"
+                className="hh-admin-seg-thumb pointer-events-none absolute top-1 bottom-1 left-1 rounded-full bg-hh-surface shadow-xs"
+                style={{
+                  width: `calc((100% - 8px) / ${modeOptions.length})`,
+                  transform: `translate3d(${activeOptIdx * 100}%, 0, 0)`,
+                }}
+              />
+              {modeOptions.map(opt => {
+                const selected = opt.value === mode;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => {
+                      setHoveredIndex(null);
+                      onModeChange(opt.value);
+                    }}
+                    aria-pressed={selected}
+                    className={`relative z-10 h-8 rounded-full px-3.5 text-xs font-medium transition-colors cursor-pointer ${
+                      selected
+                        ? 'text-hh-ink'
+                        : 'text-hh-sub hover:text-hh-ink'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+          );
+        })()}
       </div>
 
       {bars.length === 0 ? (
@@ -189,7 +204,7 @@ export function VolumeBarChartCard({
                   className="group relative flex h-full flex-1 flex-col items-center justify-end focus:outline-none cursor-pointer"
                 >
                   {isSelected && (
-                    <div className="mb-1.5 flex flex-col items-center">
+                    <div key={`${bar.key}-${bar.displayValue}`} className="hh-admin-tooltip-pop mb-1.5 flex flex-col items-center">
                       <span className="whitespace-nowrap rounded-lg bg-[#111114] px-2.5 py-1 text-[11px] font-medium tabular-nums text-white shadow-sm dark:bg-white dark:text-[#111114]">
                         {bar.displayValue}
                       </span>
@@ -199,11 +214,11 @@ export function VolumeBarChartCard({
 
                   <div className="flex w-full flex-1 items-end justify-center">
                     <span
-                      style={{ height: `${pct}%` }}
-                      className={`block w-full max-w-[40px] rounded-t-[10px] transition-[height,opacity,box-shadow] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                      style={{ height: `${pct}%`, animationDelay: `${Math.min(idx, 8) * 35}ms` }}
+                      className={`hh-admin-bar-grow block w-full max-w-[40px] rounded-t-[10px] transition-[opacity,box-shadow,transform] duration-250 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:-translate-y-0.5 ${
                         isSelected
                           ? 'hh-admin-bar-active shadow-[0_6px_16px_-6px_rgba(251,10,17,0.45)]'
-                          : 'hh-admin-bar-muted group-hover:opacity-80'
+                          : 'hh-admin-bar-muted group-hover:opacity-85'
                       }`}
                     />
                   </div>
@@ -260,18 +275,18 @@ export function ServiceMixCard({
         <p className="my-8 flex-1 text-sm text-hh-sub">{emptyMessage}</p>
       ) : (
         <div className="mt-5 flex-1 space-y-4">
-          {items.map(item => (
-            <div key={item.key} className="space-y-1.5">
+          {items.map((item, idx) => (
+            <div key={item.key} className="space-y-1.5 group">
               <div className="flex items-center justify-between gap-3 text-xs">
                 <div className="flex min-w-0 items-center gap-2.5">
                   {item.imageUrl ? (
                     <img
                       src={item.imageUrl}
                       alt=""
-                      className="h-7 w-7 shrink-0 rounded-lg object-cover ring-1 ring-hh-line"
+                      className="h-7 w-7 shrink-0 rounded-lg object-cover ring-1 ring-hh-line transition-transform duration-200 group-hover:scale-105"
                     />
                   ) : (
-                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-hh-tint text-[11px] font-semibold text-hh-ink">
+                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-hh-tint text-[11px] font-semibold text-hh-ink transition-transform duration-200 group-hover:scale-105">
                       {item.label.charAt(0).toUpperCase()}
                     </span>
                   )}
@@ -283,8 +298,11 @@ export function ServiceMixCard({
               </div>
               <div className="h-1.5 w-full overflow-hidden rounded-full bg-hh-tint">
                 <div
-                  className="h-full rounded-full bg-[#DF0B12] transition-[width] duration-200"
-                  style={{ width: `${Math.max(4, item.share)}%` }}
+                  className="hh-admin-fill-grow h-full w-full rounded-full bg-[#DF0B12] transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]"
+                  style={{
+                    transform: `scaleX(${Math.max(0.04, item.share / 100)})`,
+                    animationDelay: `${Math.min(idx, 6) * 45}ms`,
+                  }}
                 />
               </div>
             </div>
@@ -364,7 +382,7 @@ export function DirectoryHighlightsCard({
               </div>
               <div className="flex shrink-0 items-center gap-1.5 text-xs font-medium tabular-nums text-hh-sub group-hover:text-hh-ink">
                 <span>{row.countLabel}</span>
-                <ChevronRight className="h-3.5 w-3.5" strokeWidth={1.5} />
+                <ChevronRight className="h-3.5 w-3.5 transition-transform duration-180 group-hover:translate-x-0.5" strokeWidth={1.5} />
               </div>
             </Link>
           ))}
@@ -439,10 +457,10 @@ export function PriorityListCard({
                     <img
                       src={item.imageUrl}
                       alt=""
-                      className="h-10 w-10 shrink-0 rounded-xl object-cover bg-hh-tint ring-1 ring-hh-line"
+                      className="h-10 w-10 shrink-0 rounded-xl object-cover bg-hh-tint ring-1 ring-hh-line transition-transform duration-200 group-hover:scale-105"
                     />
                   ) : (
-                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-hh-line bg-hh-paper text-hh-sub">
+                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-hh-line bg-hh-paper text-hh-sub transition-transform duration-200 group-hover:scale-105">
                       {Icon ? (
                         <Icon className="h-4 w-4" strokeWidth={1.5} />
                       ) : (
@@ -522,32 +540,44 @@ export function TabbedFeedCard({
         <h2 className="text-base font-semibold tracking-tight text-hh-ink">{title}</h2>
       </div>
 
-      {tabs.length > 1 && (
-        <div
-          className="mt-3.5 grid grid-cols-2 gap-1 rounded-full border border-hh-line bg-hh-tint p-1"
-          role="tablist"
-        >
-          {tabs.map(tab => {
-            const active = tab.id === currentTab?.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                onClick={() => setActiveId(tab.id)}
-                className={`h-8 rounded-full px-3 text-xs font-medium transition-colors cursor-pointer ${
-                  active
-                    ? 'bg-hh-surface text-hh-ink shadow-xs'
-                    : 'text-hh-sub hover:text-hh-ink'
-                }`}
-              >
-                {tab.label} ({tab.items.length})
-              </button>
-            );
-          })}
-        </div>
-      )}
+      {tabs.length > 1 && (() => {
+        const activeIdx = Math.max(0, tabs.findIndex(t => t.id === currentTab?.id));
+        return (
+          <div
+            className="relative mt-3.5 grid gap-1 rounded-full border border-hh-line bg-hh-tint p-1"
+            style={{ gridTemplateColumns: `repeat(${tabs.length}, minmax(0, 1fr))` }}
+            role="tablist"
+          >
+            <span
+              aria-hidden="true"
+              className="hh-admin-seg-thumb pointer-events-none absolute top-1 bottom-1 left-1 rounded-full bg-hh-surface shadow-xs"
+              style={{
+                width: `calc((100% - ${4 * (tabs.length + 1)}px) / ${tabs.length})`,
+                transform: `translate3d(calc(${activeIdx * 100}% + ${activeIdx * 4}px), 0, 0)`,
+              }}
+            />
+            {tabs.map(tab => {
+              const active = tab.id === currentTab?.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => setActiveId(tab.id)}
+                  className={`relative z-10 h-8 rounded-full px-3 text-xs font-medium transition-colors cursor-pointer ${
+                    active
+                      ? 'text-hh-ink'
+                      : 'text-hh-sub hover:text-hh-ink'
+                  }`}
+                >
+                  {tab.label} ({tab.items.length})
+                </button>
+              );
+            })}
+          </div>
+        );
+      })()}
 
       {!currentTab || currentTab.items.length === 0 ? (
         <p key={currentTab?.id ?? 'empty'} className="hh-admin-title-enter my-8 flex-1 text-sm text-hh-sub">

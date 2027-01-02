@@ -825,3 +825,171 @@ export function fetchServiceDocumentRulesApi(categories?: string[]) {
     deduplicatedDocuments?: DynamicServiceDocDef[];
   }>(`/api/v1/service-document-rules${qs}`);
 }
+
+// ---------- Dynamic Service Onboarding Forms ----------
+
+export type DynamicFormFieldType =
+  | 'text'
+  | 'textarea'
+  | 'number'
+  | 'phone'
+  | 'email'
+  | 'date'
+  | 'dropdown'
+  | 'radio'
+  | 'checkbox'
+  | 'multiselect'
+  | 'toggle'
+  | 'file'
+  | 'document_card';
+
+export type DynamicFormFieldDef = {
+  key: string;
+  label: string;
+  type: DynamicFormFieldType;
+  required: boolean;
+  order: number;
+  placeholder?: string;
+  helperText?: string;
+  sharedKey?: string | null;
+  options?: Array<{ value: string; label: string }>;
+  fileConfig?: {
+    acceptedMime?: string[];
+    maxSizeMb?: number;
+    allowCamera?: boolean;
+    allowGallery?: boolean;
+    requiresDocNumber?: boolean;
+    requiresExpiry?: boolean;
+  } | null;
+  validation?: {
+    minLength?: number;
+    maxLength?: number;
+    min?: number;
+    max?: number;
+    pattern?: string;
+    patternMessage?: string;
+    noPastDate?: boolean;
+  } | null;
+  showWhen?: {
+    fieldKey: string;
+    operator: 'eq' | 'neq' | 'in' | 'truthy';
+    value?: string | number | boolean | string[];
+  } | null;
+};
+
+export type DynamicFormPhaseDef = {
+  id: string;
+  title: string;
+  description?: string;
+  order: number;
+  kind: 'shared_kyc' | 'custom';
+  fields: DynamicFormFieldDef[];
+};
+
+export type DynamicFormSnapshot = {
+  title: string;
+  subtitle: string;
+  complianceNote: string;
+  adminChecklist: string[];
+  phases: DynamicFormPhaseDef[];
+};
+
+export type DynamicFormDocRow = {
+  id: string;
+  subjectType: string;
+  subjectId: string;
+  documentType: string;
+  attachmentId: string | null;
+  downloadUrl: string | null;
+  documentNumber: string;
+  expiryDate: string | null;
+  reviewStatus: string;
+  reviewNotes: string;
+  version: number;
+  submittedAt: string;
+};
+
+export type DynamicFormCompletion = {
+  done: number;
+  total: number;
+  phases: Array<{ id: string; title: string; done: number; total: number }>;
+};
+
+export type PartnerServiceFormResponse = {
+  category: string;
+  schemaVersion: number;
+  latestPublishedVersion: number;
+  configured: boolean;
+  schema: DynamicFormSnapshot;
+  enrollmentId: string | null;
+  enrollmentStatus?: string | null;
+  submission: {
+    id: string;
+    status: string;
+    schemaVersion: number;
+    reviewNotes: string;
+    reviewAttachmentId: string | null;
+    reviewAttachmentDownloadUrl: string | null;
+    submittedAt: string | null;
+    reviewedAt: string | null;
+    updatedAt: string | null;
+  } | null;
+  sharedKyc: Record<string, unknown>;
+  values: Record<string, unknown>;
+  documents: DynamicFormDocRow[];
+  completion: DynamicFormCompletion;
+};
+
+export function fetchPartnerServiceFormApi(
+  token: string,
+  category: string,
+  params?: { orgId?: string; branchId?: string },
+) {
+  const qs = new URLSearchParams();
+  if (params?.orgId) qs.set('orgId', params.orgId);
+  if (params?.branchId) qs.set('branchId', params.branchId);
+  const q = qs.toString();
+  return mobileApiFetch<PartnerServiceFormResponse>(
+    `/api/v1/service-forms/${encodeURIComponent(category)}${q ? `?${q}` : ''}`,
+    { token },
+  );
+}
+
+export function savePartnerServiceFormDraftApi(
+  token: string,
+  orgId: string,
+  branchId: string,
+  enrollmentId: string,
+  values: Record<string, unknown>,
+) {
+  return mobileApiFetch<{
+    id: string;
+    status: string;
+    schemaVersion: number;
+    values: Record<string, unknown>;
+    fieldErrors: Record<string, string>;
+    completion: DynamicFormCompletion;
+  }>(
+    `/api/v1/providers/orgs/${orgId}/branches/${branchId}/enrollments/${enrollmentId}/form`,
+    { method: 'PUT', token, body: JSON.stringify({ values }) },
+  );
+}
+
+export function submitPartnerServiceFormApi(
+  token: string,
+  orgId: string,
+  branchId: string,
+  enrollmentId: string,
+  values: Record<string, unknown>,
+) {
+  return mobileApiFetch<{
+    id: string;
+    status: string;
+    schemaVersion: number;
+    submittedAt: string | null;
+    completion: DynamicFormCompletion;
+  }>(
+    `/api/v1/providers/orgs/${orgId}/branches/${branchId}/enrollments/${enrollmentId}/form/submit`,
+    { method: 'POST', token, body: JSON.stringify({ values }) },
+  );
+}

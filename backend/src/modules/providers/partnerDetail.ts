@@ -1,5 +1,6 @@
 import { HttpError } from '../../middleware/errorHandler.js';
 import { AuditLog } from '../../shared/audit.js';
+import { decryptField } from '../../shared/encryption.js';
 import { Booking } from '../bookings/bookings.model.js';
 import { FinancialObligation, JournalEntry, PaymentAttempt, RefundRequest } from '../finance/finance.model.js';
 import { Account, OrgMembership } from '../identity/identity.model.js';
@@ -17,7 +18,16 @@ import {
 } from '../services/services.model.js';
 import { CatalogItem, ProviderOffering } from './catalog.model.js';
 import { Branch, ProviderOrg, ServiceEnrollment, Vehicle } from './providers.model.js';
+import { ServiceFormSubmission } from './serviceForms.model.js';
 import { DocumentSubmission } from './verification.model.js';
+
+function safeDecrypt(value: string): string {
+  try {
+    return decryptField(value);
+  } catch {
+    return value;
+  }
+}
 
 const MAX_DETAIL_ROWS = 200;
 
@@ -114,6 +124,7 @@ export async function fetchAdminProviderFullDetail(orgId: string) {
     enrollments,
     vehicles,
     docs,
+    formSubmissions,
     offerings,
     pharmacyStock,
     memberships,
@@ -134,6 +145,7 @@ export async function fetchAdminProviderFullDetail(orgId: string) {
     ServiceEnrollment.find({ organizationId: orgId }).sort({ createdAt: -1 }).lean(),
     Vehicle.find({ organizationId: orgId }).sort({ createdAt: -1 }).lean(),
     DocumentSubmission.find({ organizationId: orgId }).sort({ submittedAt: -1 }).lean(),
+    ServiceFormSubmission.find({ organizationId: orgId }).sort({ updatedAt: -1 }).lean(),
     ProviderOffering.find({ organizationId: orgId }).sort({ createdAt: -1 }).limit(MAX_DETAIL_ROWS).lean(),
     PharmacyStock.find({ organizationId: orgId }).sort({ updatedAt: -1 }).limit(MAX_DETAIL_ROWS).lean(),
     OrgMembership.find({ organizationId: orgId }).sort({ createdAt: -1 }).lean(),
@@ -334,7 +346,7 @@ export async function fetchAdminProviderFullDetail(orgId: string) {
       subjectType: d.subjectType,
       subjectId: d.subjectId.toString(),
       documentType: d.documentType,
-      documentNumber: d.documentNumber ?? '',
+      documentNumber: safeDecrypt(d.documentNumber ?? ''),
       externalCheckStatus: d.externalCheckStatus,
       attachmentId: d.attachmentId?.toString() ?? null,
       downloadUrl: d.attachmentId ? `/api/v1/attachments/${d.attachmentId.toString()}/download` : null,
@@ -344,6 +356,25 @@ export async function fetchAdminProviderFullDetail(orgId: string) {
       version: d.version,
       submittedAt: d.submittedAt.toISOString(),
       reviewedAt: d.reviewedAt ? d.reviewedAt.toISOString() : null,
+    })),
+    formSubmissions: formSubmissions.map(s => ({
+      id: s._id.toString(),
+      branchId: s.branchId.toString(),
+      branchName: branchNameOf(s.branchId),
+      enrollmentId: s.enrollmentId.toString(),
+      category: s.category,
+      schemaVersion: s.schemaVersion,
+      schemaSnapshot: s.schemaSnapshot,
+      values: (s.values as Record<string, unknown> | undefined) ?? {},
+      status: s.status,
+      reviewNotes: s.reviewNotes ?? '',
+      reviewAttachmentId: s.reviewAttachmentId ? s.reviewAttachmentId.toString() : null,
+      reviewAttachmentDownloadUrl: s.reviewAttachmentId
+        ? `/api/v1/attachments/${s.reviewAttachmentId.toString()}/download`
+        : null,
+      submittedAt: s.submittedAt ? s.submittedAt.toISOString() : null,
+      reviewedAt: s.reviewedAt ? s.reviewedAt.toISOString() : null,
+      updatedAt: s.updatedAt ? s.updatedAt.toISOString() : null,
     })),
     offerings: offerings.map(o => {
       const cat = catalogMap.get(o.catalogItemId.toString());

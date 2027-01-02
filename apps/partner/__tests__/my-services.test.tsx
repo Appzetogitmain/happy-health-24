@@ -341,24 +341,94 @@ describe('My services and dynamic required documents (server mode)', () => {
     expect(screen.queryByLabelText('NABH Accreditation valid until')).toBeNull();
   }, 60000);
 
-  it('renders and submits admin-configured document rules and fields in ServiceSetup (/setup/[id])', async () => {
+  it('renders and submits dynamic admin-configured form and document cards in ServiceSetup (/setup/[id])', async () => {
     const orgId = '6b3600000000000000000001';
     const branchId = '6b3600000000000000000002';
+    const enrollmentId = '6b3600000000000000000033';
     const submittedDocs: Array<Record<string, unknown>> = [];
     const submittedPayloads: Array<Record<string, unknown>> = [];
+
+    const dynamicSchema = {
+      title: 'Radiology & imaging',
+      subtitle: 'MODULE 7 · AERB & PCPNDT',
+      complianceNote: 'PCPNDT required for Ultrasound',
+      adminChecklist: ['AERB active'],
+      phases: [
+        {
+          id: 'docs',
+          title: 'Docs',
+          description: 'Required licences',
+          order: 0,
+          kind: 'custom',
+          fields: [
+            {
+              key: 'aerb_registration',
+              label: 'AERB Registration (X-ray / CT)',
+              type: 'document_card',
+              required: true,
+              order: 0,
+              helperText: 'Upload AERB certificate',
+              fileConfig: { requiresDocNumber: true, requiresExpiry: true, allowCamera: true, allowGallery: true },
+            },
+            {
+              key: 'nabh_accreditation',
+              label: 'NABH Accreditation',
+              type: 'document_card',
+              required: false,
+              order: 1,
+              helperText: 'Admin optional quality note',
+              fileConfig: { requiresDocNumber: false, requiresExpiry: false, allowCamera: true, allowGallery: true },
+            },
+          ],
+        },
+        {
+          id: 'details',
+          title: 'Details',
+          description: 'Service info',
+          order: 1,
+          kind: 'custom',
+          fields: [
+            {
+              key: 'offers_ultrasound',
+              label: 'Offers Ultrasound (USG)?',
+              type: 'dropdown',
+              required: true,
+              order: 0,
+              options: [
+                { value: 'no', label: 'No' },
+                { value: 'yes', label: 'Yes' },
+              ],
+            },
+          ],
+        },
+      ],
+    };
 
     globalThis.fetch = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
       const method = init?.method ?? 'GET';
       const headers = new Headers({ 'content-length': '120' });
 
-      if (url.includes('/api/v1/service-document-rules')) {
-        const q = url.split('categories=')[1] ?? '';
-        const cats = q ? decodeURIComponent(q).split(',').filter(Boolean) : [];
-        return { ok: true, status: 200, headers, json: async () => rulesFor(cats) } as unknown as Response;
-      }
-      if (url.endsWith(`/api/v1/providers/orgs/${orgId}/documents`) && method === 'GET') {
-        return { ok: true, status: 200, headers, json: async () => ({ items: [...submittedDocs] }) } as unknown as Response;
+      if (url.includes('/api/v1/service-forms/radiology') && method === 'GET') {
+        return {
+          ok: true,
+          status: 200,
+          headers,
+          json: async () => ({
+            category: 'radiology',
+            schemaVersion: 2,
+            latestPublishedVersion: 2,
+            configured: true,
+            schema: dynamicSchema,
+            enrollmentId,
+            enrollmentStatus: 'draft',
+            submission: null,
+            sharedKyc: {},
+            values: {},
+            documents: [...submittedDocs],
+            completion: { done: submittedDocs.length, total: 2, phases: [] },
+          }),
+        } as unknown as Response;
       }
       if (url.includes('/api/v1/attachments') && method === 'POST') {
         return { ok: true, status: 201, headers, json: async () => ({ id: 'att_setup_1', downloadUrl: '/att_setup_1' }) } as unknown as Response;
@@ -368,10 +438,12 @@ describe('My services and dynamic required documents (server mode)', () => {
         submittedPayloads.push(body);
         submittedDocs.push({
           id: 'doc_setup_1',
-          subjectType: 'organization',
-          subjectId: orgId,
+          subjectType: body.subjectType,
+          subjectId: body.subjectId,
           documentType: body.documentType,
           attachmentId: body.attachmentId ?? null,
+          downloadUrl: null,
+          documentNumber: String(body.documentNumber ?? ''),
           expiryDate: body.expiryDate ?? null,
           reviewStatus: 'submitted',
           reviewNotes: '',
@@ -404,14 +476,13 @@ describe('My services and dynamic required documents (server mode)', () => {
       router.push('/setup/radiology');
     });
 
-    // Wait for admin rules to populate Step 2 checklist and DocumentsList cards.
-    const adminNotes = await screen.findAllByText('Admin optional quality note');
-    expect(adminNotes.length).toBeGreaterThanOrEqual(2);
-    expect(screen.getAllByText('AERB Registration (X-ray / CT)').length).toBeGreaterThanOrEqual(2);
+    await screen.findByText('Admin optional quality note');
+    expect(screen.getByText('AERB Registration (X-ray / CT)')).toBeTruthy();
     expect(screen.getByLabelText('AERB Registration (X-ray / CT): document number')).toBeTruthy();
     expect(screen.getByLabelText('AERB Registration (X-ray / CT): valid until')).toBeTruthy();
     expect(screen.queryByLabelText('NABH Accreditation: document number')).toBeNull();
     expect(screen.queryByLabelText('NABH Accreditation: valid until')).toBeNull();
+    expect(screen.getByLabelText('Offers Ultrasound (USG)?')).toBeTruthy();
 
     await fireEvent.changeText(screen.getByLabelText('AERB Registration (X-ray / CT): document number'), 'AERB-SETUP-99');
     await fireEvent.changeText(screen.getByLabelText('AERB Registration (X-ray / CT): valid until'), '31122030');
@@ -420,8 +491,8 @@ describe('My services and dynamic required documents (server mode)', () => {
     await screen.findByText('Pending review');
     expect(submittedPayloads).toHaveLength(1);
     expect(submittedPayloads[0]).toMatchObject({
-      subjectType: 'organization',
-      subjectId: orgId,
+      subjectType: 'enrollment',
+      subjectId: enrollmentId,
       documentType: 'aerb_registration',
       documentNumber: 'AERB-SETUP-99',
       expiryDate: '2030-12-31',

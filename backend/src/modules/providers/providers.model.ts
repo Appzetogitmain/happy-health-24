@@ -13,6 +13,8 @@ const providerOrgSchema = new Schema(
       required: true,
     },
     suspensionReason: { type: String, default: '' },
+    // Plain org-level KYC fields auto-prefilled across all 17 service forms via field.sharedKey.
+    sharedKyc: { type: Schema.Types.Mixed, default: {} },
     version: { type: Number, default: 1, required: true },
   },
   {

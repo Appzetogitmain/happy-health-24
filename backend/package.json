@@ -11,6 +11,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "migrate": "node dist/db/migrations.js",
     "seed:catalog": "node dist/db/seedCatalog.js",
+    "seed:service-forms": "node dist/db/seedServiceForms.js",
     "seed:dev-policies": "node dist/db/seedDevPolicies.js",
     "seed:dev-e2e": "node dist/db/seedDevE2E.js",
     "seed:admin": "node dist/db/seedAdmin.js",

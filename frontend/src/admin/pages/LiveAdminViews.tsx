@@ -41,6 +41,7 @@ import {
   fetchAdminReconciliation,
   reviewAdminEnrollment,
   reviewAdminProvider,
+  reviewAdminServiceFormSubmission,
   suspendAdminProviderOrg,
   type AdminProviderFullDetail,
   fetchAdminRiders,
@@ -1135,6 +1136,26 @@ export function LiveProvidersView({ mode = 'all' }: { mode?: 'all' | 'active' | 
     }
   };
 
+  const actFormSubmission = async (
+    submissionId: string,
+    payload: { decision: 'approved' | 'changes_requested' | 'rejected'; reason: string; attachmentId?: string | null },
+  ) => {
+    if (!selected) return;
+    setBusy(true);
+    setError('');
+    try {
+      await reviewAdminServiceFormSubmission(submissionId, payload);
+      loadList();
+      await openPartner(selected.id);
+      setMsg(`Service submission marked ${payload.decision.replace('_', ' ')}.`);
+    } catch (e) {
+      setError(errMsg(e));
+      throw e;
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const isPendingReview = (o: AdminProviderOrgItem) =>
     o.status === 'draft' ||
     o.status === 'suspended' ||
@@ -1289,6 +1310,7 @@ export function LiveProvidersView({ mode = 'all' }: { mode?: 'all' | 'active' | 
           onToggleActive={suspended => void toggleOrgActive(suspended)}
           onActEnrollment={(enrollmentId, decision) => void actEnrollment(enrollmentId, decision)}
           onActDoc={(docId, decision) => void actDoc(docId, decision)}
+          onActFormSubmission={actFormSubmission}
         />
       ) : (
         <div className="space-y-3">

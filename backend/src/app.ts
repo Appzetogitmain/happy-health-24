@@ -14,6 +14,7 @@ import patientRoutes from './modules/patients/patients.routes.js';
 import platformRoutes from './modules/platform/platform.routes.js';
 import trackingRoutes from './modules/platform/tracking.routes.js';
 import providerRoutes from './modules/providers/providers.routes.js';
+import serviceFormRoutes from './modules/providers/serviceForms.routes.js';
 import recordRoutes from './modules/records/records.routes.js';
 import serviceRoutes from './modules/services/services.routes.js';
 import healthRoutes from './modules/system/health.routes.js';
@@ -59,6 +60,7 @@ export function createApp() {
   app.use('/api/v1', patientRoutes);
   app.use('/api/v1', recordRoutes);
   app.use('/api/v1', providerRoutes);
+  app.use('/api/v1', serviceFormRoutes);
   app.use('/api/v1', bookingRoutes);
   app.use('/api/v1', financeRoutes);
   app.use('/api/v1', jobRoutes);

@@ -6,7 +6,9 @@ import { now } from '../../shared/clock.js';
 import { decryptField, encryptField } from '../../shared/encryption.js';
 import { isoDateTimeSchema, objectIdSchema } from '../../shared/contracts.js';
 import { getAuth, requireAuth } from '../identity/auth.middleware.js';
+import { OrgMembership } from '../identity/identity.model.js';
 import { assertPatientAccess } from '../patients/patients.access.js';
+import { ServiceFormSubmission } from '../providers/serviceForms.model.js';
 import {
   Attachment,
   HealthRecord,
@@ -149,6 +151,17 @@ router.get('/attachments/:attachmentId/download', requireAuth(), async (req, res
       });
       if (!grant) {
         throw new HttpError(403, 'Active patient grant is required', undefined, 'FORBIDDEN');
+      }
+    } else if (auth.context === 'partner') {
+      // Allow partners to download optional rejection attachments on their own service form submissions.
+      const sub = await ServiceFormSubmission.findOne({ reviewAttachmentId: attachmentId })
+        .select('organizationId')
+        .lean();
+      const member = sub
+        ? await OrgMembership.exists({ accountId: auth.accountId, organizationId: sub.organizationId, status: 'active' })
+        : null;
+      if (!member) {
+        throw new HttpError(403, 'Attachment access denied', undefined, 'FORBIDDEN');
       }
     } else {
       throw new HttpError(403, 'Attachment access denied', undefined, 'FORBIDDEN');

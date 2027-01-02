@@ -47,6 +47,7 @@ import {
 import { PlatformSetting } from '../modules/platform/platform.model.js';
 import { CatalogItem, ProviderOffering } from '../modules/providers/catalog.model.js';
 import { Branch, ProviderOrg, ServiceEnrollment, Vehicle } from '../modules/providers/providers.model.js';
+import { ServiceFormSchema, ServiceFormSubmission } from '../modules/providers/serviceForms.model.js';
 import { DocumentSubmission } from '../modules/providers/verification.model.js';
 import {
   Attachment,
@@ -186,6 +187,15 @@ export const migrations: Migration[] = [
         DoctorReview.createIndexes(),
         RefillReminder.createIndexes(),
         ReportExport.createIndexes(),
+      ]);
+    },
+  },
+  {
+    id: '20270102_009_service_forms_indexes',
+    up: async () => {
+      await Promise.all([
+        ServiceFormSchema.createIndexes(),
+        ServiceFormSubmission.createIndexes(),
       ]);
     },
   },

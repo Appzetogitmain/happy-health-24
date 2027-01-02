@@ -6,7 +6,6 @@ import { getRequestId } from '../../middleware/requestContext.js';
 import { getValidated, validate } from '../../middleware/validate.js';
 import { recordAudit } from '../../shared/audit.js';
 import { now } from '../../shared/clock.js';
-import { encryptField } from '../../shared/encryption.js';
 import {
   ALL_SERVICE_CATEGORIES,
   INITIAL_CATEGORIES,
@@ -257,7 +256,7 @@ router.post(
       subjectId: body.subjectId,
       documentType: body.documentType,
       attachmentId: body.attachmentId ?? null,
-      documentNumber: body.documentNumber ? encryptField(body.documentNumber) : '',
+      documentNumber: body.documentNumber ? body.documentNumber.trim() : '',
       expiryDate: body.expiryDate ?? null,
       version: priorCount + 1,
       reviewStatus: 'submitted',

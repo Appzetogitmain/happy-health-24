@@ -32,7 +32,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useTheme } from '../../lib/theme';
 import { SERVICE_ADMIN_LIST } from '../pages/ServiceAdminPage';
@@ -130,11 +130,251 @@ function resolvePageTitle(pathname: string): string {
   return 'Admin console';
 }
 
+function animateLiquidPill(
+  el: HTMLSpanElement,
+  prev: { x: number; y: number; h: number },
+  next: { x: number; y: number; h: number },
+  currentAnim: Animation | null,
+  duration = 540,
+): Animation | null {
+  const reducedMotion =
+    typeof window !== 'undefined' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (reducedMotion || Math.abs(next.y - prev.y) <= 2) return null;
+
+  currentAnim?.cancel();
+  const dy = next.y - prev.y;
+  const absDy = Math.abs(dy);
+  const dir = dy > 0 ? 1 : -1;
+  const stretchY = Math.min(1.85, 1.24 + (absDy / Math.max(next.h, 40)) * 0.14);
+  const thinX = Math.max(0.84, 1 - (stretchY - 1) * 0.18);
+  const midY = prev.y + dy * 0.5;
+  const overshootY = next.y + dir * Math.min(5, absDy * 0.06);
+
+  return el.animate(
+    [
+      { transform: `translate3d(${prev.x}px, ${prev.y}px, 0) scale(1, 1)` },
+      {
+        transform: `translate3d(${next.x}px, ${midY}px, 0) scale(${thinX.toFixed(3)}, ${stretchY.toFixed(3)})`,
+        offset: 0.42,
+      },
+      {
+        transform: `translate3d(${next.x}px, ${overshootY}px, 0) scale(1.035, 0.88)`,
+        offset: 0.78,
+      },
+      { transform: `translate3d(${next.x}px, ${next.y}px, 0) scale(1, 1)` },
+    ],
+    {
+      duration,
+      easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+      fill: 'none',
+    },
+  );
+}
+
+function measureRelativeToNav(nav: HTMLElement, el: HTMLElement) {
+  const navRect = nav.getBoundingClientRect();
+  const itemRect = el.getBoundingClientRect();
+  return {
+    x: itemRect.left - navRect.left + nav.scrollLeft,
+    y: itemRect.top - navRect.top + nav.scrollTop,
+    w: itemRect.width,
+    h: itemRect.height,
+  };
+}
+
+function SidebarNav({
+  compact,
+  role,
+  pendingVerifications,
+  pathname,
+  onNavigate,
+}: {
+  compact: boolean;
+  role: Parameters<typeof canAccessSection>[0];
+  pendingVerifications: number;
+  pathname: string;
+  onNavigate: () => void;
+}) {
+  const navRef = useRef<HTMLElement>(null);
+  const pillRef = useRef<HTMLSpanElement>(null);
+  const hoverPillRef = useRef<HTMLSpanElement>(null);
+  const prevPosRef = useRef<{ x: number; y: number; h: number } | null>(null);
+  const prevHoverRef = useRef<{ x: number; y: number; h: number } | null>(null);
+  const animRef = useRef<Animation | null>(null);
+  const hoverAnimRef = useRef<Animation | null>(null);
+  const [pill, setPill] = useState({ x: 0, y: 0, w: 0, h: 0, visible: false, ready: false });
+  const [hoverPill, setHoverPill] = useState({ x: 0, y: 0, w: 0, h: 0, visible: false });
+  const hasMeasuredRef = useRef(false);
+
+  const handleItemEnter = (el: HTMLElement) => {
+    const nav = navRef.current;
+    if (!nav) return;
+    if (el.getAttribute('aria-current') === 'page') {
+      setHoverPill(p => (p.visible ? { ...p, visible: false } : p));
+      return;
+    }
+    const next = measureRelativeToNav(nav, el);
+    const prev = prevHoverRef.current;
+    setHoverPill({ ...next, visible: true });
+    if (prev && hoverPillRef.current) {
+      hoverAnimRef.current = animateLiquidPill(hoverPillRef.current, prev, next, hoverAnimRef.current, 420);
+    }
+    prevHoverRef.current = { x: next.x, y: next.y, h: next.h };
+  };
+
+  const handleNavLeave = () => {
+    setHoverPill(p => (p.visible ? { ...p, visible: false } : p));
+    prevHoverRef.current = null;
+  };
+
+  useLayoutEffect(() => {
+    const nav = navRef.current;
+    if (!nav) return;
+
+    const measure = (animateMove: boolean) => {
+      const active = nav.querySelector<HTMLElement>('[aria-current="page"]');
+      if (!active) {
+        setPill(p => (p.visible ? { ...p, visible: false } : p));
+        return;
+      }
+      const next = measureRelativeToNav(nav, active);
+      const prev = prevPosRef.current;
+      setPill({ ...next, visible: true, ready: hasMeasuredRef.current });
+
+      if (animateMove && prev && pillRef.current) {
+        animRef.current = animateLiquidPill(pillRef.current, prev, next, animRef.current, 540);
+      }
+
+      prevPosRef.current = { x: next.x, y: next.y, h: next.h };
+      if (!hasMeasuredRef.current) {
+        requestAnimationFrame(() => {
+          hasMeasuredRef.current = true;
+          setPill(p => ({ ...p, ready: true }));
+        });
+      }
+    };
+
+    measure(true);
+    const ro = new ResizeObserver(() => measure(false));
+    ro.observe(nav);
+    return () => ro.disconnect();
+  }, [pathname, compact, role, pendingVerifications]);
+
+  return (
+    <nav
+      ref={navRef}
+      onMouseLeave={handleNavLeave}
+      className={`hh-no-scrollbar relative flex-1 overflow-y-auto pb-4 ${compact ? 'px-2.5 space-y-2' : 'px-4 space-y-3'}`}
+      aria-label="Admin navigation"
+    >
+      <span
+        ref={hoverPillRef}
+        aria-hidden="true"
+        className="hh-admin-nav-hover-pill"
+        style={{
+          transform: `translate3d(${hoverPill.x}px, ${hoverPill.y}px, 0)`,
+          width: hoverPill.w,
+          height: hoverPill.h,
+          opacity: hoverPill.visible ? 1 : 0,
+        }}
+      />
+      <span
+        ref={pillRef}
+        aria-hidden="true"
+        className="hh-admin-nav-pill"
+        data-ready={pill.ready ? 'true' : 'false'}
+        style={{
+          transform: `translate3d(${pill.x}px, ${pill.y}px, 0)`,
+          width: pill.w,
+          height: pill.h,
+          opacity: pill.visible ? 1 : 0,
+        }}
+      />
+
+      {NAV_GROUPS.map(group => {
+        const visibleItems = group.items.filter(item => canAccessSection(role, item.section));
+        if (visibleItems.length === 0) return null;
+
+        return (
+          <div key={group.id} className="relative z-10 space-y-1">
+            {group.id !== 'core' && !compact && (
+              <div className="px-3.5 pt-2 pb-1 text-xs font-medium text-zinc-500">
+                {group.label}
+              </div>
+            )}
+
+            {compact && group.id !== 'core' && (
+              <div className="mx-2 my-1.5 h-px bg-white/10" />
+            )}
+
+            <div className="space-y-0.5">
+              {visibleItems.map(item => {
+                const Icon = item.icon;
+                return (
+                  <NavLink
+                    key={item.to}
+                    to={item.to}
+                    end={item.end}
+                    onClick={onNavigate}
+                    onMouseEnter={e => handleItemEnter(e.currentTarget)}
+                    title={compact ? item.label : undefined}
+                    aria-label={item.label}
+                    className={({ isActive }) =>
+                      [
+                        'relative flex h-10 items-center rounded-full text-[13px] font-medium transition-colors',
+                        compact ? 'justify-center px-0' : 'justify-between px-3.5',
+                        isActive
+                          ? 'hh-admin-nav-active'
+                          : 'text-zinc-400 hover:text-white',
+                      ].join(' ')
+                    }
+                  >
+                    {({ isActive }) => (
+                      <>
+                        <span className={`flex items-center ${compact ? '' : 'gap-3 truncate'}`}>
+                          <span className="flex w-4 shrink-0 items-center justify-center">
+                            <Icon className="h-[17px] w-[17px]" strokeWidth={1.5} />
+                          </span>
+                          {!compact && <span className="truncate">{item.label}</span>}
+                        </span>
+                        {!compact && item.section === 'verification' && pendingVerifications > 0 && (
+                          <span
+                            className={`ml-2 inline-flex min-w-5 items-center justify-center rounded-full px-1.5 py-0.5 text-[11px] font-medium tabular-nums ${
+                              isActive
+                                ? 'bg-white/20 text-white'
+                                : 'bg-[#FB0A11]/20 text-[#FF8A8E]'
+                            }`}
+                          >
+                            {pendingVerifications}
+                          </span>
+                        )}
+                        {compact && item.section === 'verification' && pendingVerifications > 0 && (
+                          <span
+                            className={`absolute right-2.5 top-2.5 h-1.5 w-1.5 rounded-full ${
+                              isActive ? 'bg-white' : 'bg-[#FB0A11]'
+                            }`}
+                          />
+                        )}
+                      </>
+                    )}
+                  </NavLink>
+                );
+              })}
+            </div>
+          </div>
+        );
+      })}
+    </nav>
+  );
+}
+
 export function AdminLayout() {
   const { auth, authMode, logout, resetDemoData, state } = useAdmin();
   const { theme, toggleTheme } = useTheme();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [themeAnimated, setThemeAnimated] = useState(false);
   const [query, setQuery] = useState('');
   const [searchFocused, setSearchFocused] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
@@ -229,84 +469,14 @@ export function AdminLayout() {
         )}
       </div>
 
-      {/* Navigation items */}
-      <nav
-        className={`hh-no-scrollbar flex-1 overflow-y-auto pb-4 ${compact ? 'px-2.5 space-y-2' : 'px-4 space-y-3'}`}
-        aria-label="Admin navigation"
-      >
-        {NAV_GROUPS.map(group => {
-          const visibleItems = group.items.filter(item => canAccessSection(auth.role, item.section));
-          if (visibleItems.length === 0) return null;
-
-          return (
-            <div key={group.id} className="space-y-1">
-              {group.id !== 'core' && !compact && (
-                <div className="px-3.5 pt-2 pb-1 text-xs font-medium text-zinc-500">
-                  {group.label}
-                </div>
-              )}
-
-              {compact && group.id !== 'core' && (
-                <div className="mx-2 my-1.5 h-px bg-white/10" />
-              )}
-
-              <div className="space-y-0.5">
-                {visibleItems.map(item => {
-                  const Icon = item.icon;
-                  return (
-                    <NavLink
-                      key={item.to}
-                      to={item.to}
-                      end={item.end}
-                      onClick={() => setDrawerOpen(false)}
-                      title={compact ? item.label : undefined}
-                      aria-label={item.label}
-                      className={({ isActive }) =>
-                        [
-                          'relative flex h-10 items-center rounded-full text-[13px] font-medium transition-colors',
-                          compact ? 'justify-center px-0' : 'justify-between px-3.5',
-                          isActive
-                            ? 'hh-admin-nav-active'
-                            : 'text-zinc-400 hover:bg-white/[0.08] hover:text-white',
-                        ].join(' ')
-                      }
-                    >
-                      {({ isActive }) => (
-                        <>
-                          <span className={`flex items-center ${compact ? '' : 'gap-3 truncate'}`}>
-                            <span className="flex w-4 shrink-0 items-center justify-center">
-                              <Icon className="h-[17px] w-[17px]" strokeWidth={1.5} />
-                            </span>
-                            {!compact && <span className="truncate">{item.label}</span>}
-                          </span>
-                          {!compact && item.section === 'verification' && pendingVerifications > 0 && (
-                            <span
-                              className={`ml-2 inline-flex min-w-5 items-center justify-center rounded-full px-1.5 py-0.5 text-[11px] font-medium tabular-nums ${
-                                isActive
-                                  ? 'bg-white/20 text-white'
-                                  : 'bg-[#FB0A11]/20 text-[#FF8A8E]'
-                              }`}
-                            >
-                              {pendingVerifications}
-                            </span>
-                          )}
-                          {compact && item.section === 'verification' && pendingVerifications > 0 && (
-                            <span
-                              className={`absolute right-2.5 top-2.5 h-1.5 w-1.5 rounded-full ${
-                                isActive ? 'bg-white' : 'bg-[#FB0A11]'
-                              }`}
-                            />
-                          )}
-                        </>
-                      )}
-                    </NavLink>
-                  );
-                })}
-              </div>
-            </div>
-          );
-        })}
-      </nav>
+      {/* Navigation items with smooth sliding active indicator */}
+      <SidebarNav
+        compact={compact}
+        role={auth.role}
+        pendingVerifications={pendingVerifications}
+        pathname={location.pathname}
+        onNavigate={() => setDrawerOpen(false)}
+      />
 
       {/* Bottom dock matching reference bottom-left support icon + Sun/Moon pill */}
       <div className={`border-t border-white/10 ${compact ? 'p-2.5' : 'p-4'} space-y-2.5`}>
@@ -321,37 +491,60 @@ export function AdminLayout() {
                 Portals
               </Link>
 
-              {/* Segmented Sun / Moon switcher pill */}
+              {/* Segmented Sun / Moon switcher pill with stretchy ball thumb */}
               <div
-                className="inline-flex items-center rounded-full border border-white/15 bg-white/[0.06] p-1"
+                className="relative inline-flex items-center rounded-full border border-white/15 bg-white/[0.06] p-1"
                 role="group"
                 aria-label="Theme mode"
               >
+                <span
+                  aria-hidden="true"
+                  className="hh-theme-thumb"
+                  data-axis="x"
+                  data-mode={theme}
+                  data-animate={themeAnimated ? 'true' : 'false'}
+                />
                 <button
                   type="button"
-                  onClick={() => theme === 'dark' && toggleTheme()}
+                  onClick={() => {
+                    if (theme === 'dark') {
+                      setThemeAnimated(true);
+                      toggleTheme();
+                    }
+                  }}
                   aria-label="Light mode"
                   aria-pressed={theme === 'light'}
-                  className={`inline-flex h-7 w-7 items-center justify-center rounded-full transition-colors cursor-pointer ${
+                  className={`hh-theme-btn inline-flex h-7 w-7 items-center justify-center rounded-full cursor-pointer ${
                     theme === 'light'
-                      ? 'bg-white text-[#111114] shadow-xs'
+                      ? 'text-[#111114]'
                       : 'text-zinc-400 hover:text-white'
                   }`}
                 >
-                  <Sun className="h-3.5 w-3.5" strokeWidth={1.5} />
+                  <Sun
+                    className={`hh-theme-icon h-3.5 w-3.5 ${theme === 'light' ? 'rotate-0 scale-105' : '-rotate-45 scale-95'}`}
+                    strokeWidth={1.6}
+                  />
                 </button>
                 <button
                   type="button"
-                  onClick={() => theme === 'light' && toggleTheme()}
+                  onClick={() => {
+                    if (theme === 'light') {
+                      setThemeAnimated(true);
+                      toggleTheme();
+                    }
+                  }}
                   aria-label="Dark mode"
                   aria-pressed={theme === 'dark'}
-                  className={`inline-flex h-7 w-7 items-center justify-center rounded-full transition-colors cursor-pointer ${
+                  className={`hh-theme-btn inline-flex h-7 w-7 items-center justify-center rounded-full cursor-pointer ${
                     theme === 'dark'
-                      ? 'bg-white text-[#111114] shadow-xs'
+                      ? 'text-[#111114]'
                       : 'text-zinc-400 hover:text-white'
                   }`}
                 >
-                  <Moon className="h-3.5 w-3.5" strokeWidth={1.5} />
+                  <Moon
+                    className={`hh-theme-icon h-3.5 w-3.5 ${theme === 'dark' ? 'rotate-0 scale-105' : 'rotate-12 scale-95'}`}
+                    strokeWidth={1.6}
+                  />
                 </button>
               </div>
             </div>
@@ -366,26 +559,51 @@ export function AdminLayout() {
             >
               <ExternalLink className="h-4 w-4" strokeWidth={1.5} />
             </Link>
-            <div className="flex flex-col items-center gap-1 rounded-full border border-white/15 bg-white/[0.06] p-1">
+            <div className="relative flex flex-col items-center gap-1 rounded-full border border-white/15 bg-white/[0.06] p-1">
+              <span
+                aria-hidden="true"
+                className="hh-theme-thumb"
+                data-axis="y"
+                data-mode={theme}
+                data-animate={themeAnimated ? 'true' : 'false'}
+              />
               <button
                 type="button"
-                onClick={() => theme === 'light' && toggleTheme()}
+                onClick={() => {
+                  if (theme === 'light') {
+                    setThemeAnimated(true);
+                    toggleTheme();
+                  }
+                }}
                 aria-label="Dark mode"
-                className={`flex h-7 w-7 items-center justify-center rounded-full cursor-pointer ${
-                  theme === 'dark' ? 'bg-white text-[#111114]' : 'text-zinc-400 hover:text-white'
+                aria-pressed={theme === 'dark'}
+                className={`hh-theme-btn flex h-7 w-7 items-center justify-center rounded-full cursor-pointer ${
+                  theme === 'dark' ? 'text-[#111114]' : 'text-zinc-400 hover:text-white'
                 }`}
               >
-                <Moon className="h-3.5 w-3.5" strokeWidth={1.5} />
+                <Moon
+                  className={`hh-theme-icon h-3.5 w-3.5 ${theme === 'dark' ? 'rotate-0 scale-105' : 'rotate-12 scale-95'}`}
+                  strokeWidth={1.6}
+                />
               </button>
               <button
                 type="button"
-                onClick={() => theme === 'dark' && toggleTheme()}
+                onClick={() => {
+                  if (theme === 'dark') {
+                    setThemeAnimated(true);
+                    toggleTheme();
+                  }
+                }}
                 aria-label="Light mode"
-                className={`flex h-7 w-7 items-center justify-center rounded-full cursor-pointer ${
-                  theme === 'light' ? 'bg-white text-[#111114]' : 'text-zinc-400 hover:text-white'
+                aria-pressed={theme === 'light'}
+                className={`hh-theme-btn flex h-7 w-7 items-center justify-center rounded-full cursor-pointer ${
+                  theme === 'light' ? 'text-[#111114]' : 'text-zinc-400 hover:text-white'
                 }`}
               >
-                <Sun className="h-3.5 w-3.5" strokeWidth={1.5} />
+                <Sun
+                  className={`hh-theme-icon h-3.5 w-3.5 ${theme === 'light' ? 'rotate-0 scale-105' : '-rotate-45 scale-95'}`}
+                  strokeWidth={1.6}
+                />
               </button>
             </div>
           </div>

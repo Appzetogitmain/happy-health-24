@@ -1,5 +1,10 @@
 import { useState } from 'react';
-import { getAttachmentDownloadUrl, type AdminProviderFullDetail } from '../../lib/api';
+import {
+  getAttachmentDownloadUrl,
+  uploadAdminAttachment,
+  type AdminFormSubmissionItem,
+  type AdminProviderFullDetail,
+} from '../../lib/api';
 import { FilterBar, StatCard, StatusBadge, formatInr } from '../components/ui';
 
 type TabKey = 'overview' | 'catalog' | 'bookings' | 'ops' | 'finance' | 'team' | 'audit';
@@ -70,6 +75,7 @@ export function PartnerFullDetailView({
   onToggleActive,
   onActEnrollment,
   onActDoc,
+  onActFormSubmission,
 }: {
   selected: AdminProviderFullDetail;
   backLabel: string;
@@ -81,11 +87,21 @@ export function PartnerFullDetailView({
   onToggleActive: (suspended: boolean) => void;
   onActEnrollment: (enrollmentId: string, decision: 'approved' | 'rejected') => void;
   onActDoc: (docId: string, decision: 'approved' | 'rejected') => void;
+  onActFormSubmission?: (
+    submissionId: string,
+    payload: { decision: 'approved' | 'changes_requested' | 'rejected'; reason: string; attachmentId?: string | null },
+  ) => Promise<void>;
 }) {
   const [tab, setTab] = useState<TabKey>('overview');
   const [bookingSearch, setBookingSearch] = useState('');
   const [bookingStatus, setBookingStatus] = useState('all');
   const [bookingCategory, setBookingCategory] = useState('all');
+  const [reviewingSubId, setReviewingSubId] = useState<string | null>(null);
+  const [subDecision, setSubDecision] = useState<'rejected' | 'changes_requested'>('rejected');
+  const [subReason, setSubReason] = useState('');
+  const [subFile, setSubFile] = useState<File | null>(null);
+  const [subError, setSubError] = useState('');
+  const [subUploading, setSubUploading] = useState(false);
 
   const isInactive = selected.status === 'suspended' || selected.status === 'closed';
   const hasPending =
@@ -299,7 +315,7 @@ export function PartnerFullDetailView({
 
       {/* Tab 1: Overview */}
       {tab === 'overview' && (
-        <div className="space-y-4">
+        <div key="overview" className="hh-admin-tab-enter space-y-4">
           <div className="grid gap-4 lg:grid-cols-2">
             <SectionCard title="Service Enrollments" count={selected.enrollments.length}>
               {selected.enrollments.length === 0 ? (
@@ -350,6 +366,206 @@ export function PartnerFullDetailView({
               ))}
             </SectionCard>
           </div>
+
+          <SectionCard title="Submitted Onboarding Forms" count={selected.formSubmissions?.length ?? 0}>
+            {(selected.formSubmissions?.length ?? 0) === 0 ? (
+              <p className="text-xs text-hh-sub">No dynamic onboarding forms submitted yet.</p>
+            ) : (
+              <div className="space-y-4">
+                {(selected.formSubmissions ?? []).map((sub: AdminFormSubmissionItem) => (
+                  <div key={sub.id} className="rounded-xl border border-hh-line bg-hh-bg p-4 space-y-3 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <div className="font-semibold text-hh-ink uppercase">
+                          {sub.category} <span className="font-normal normal-case text-hh-sub">· {sub.branchName} · Form v{sub.schemaVersion}</span>
+                        </div>
+                        <div className="text-hh-sub tabular-nums">
+                          {sub.submittedAt ? `Submitted ${fmtDate(sub.submittedAt, true)}` : `Draft updated ${fmtDate(sub.updatedAt, true)}`}
+                          {sub.reviewedAt ? ` · Reviewed ${fmtDate(sub.reviewedAt, true)}` : ''}
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <StatusBadge label={sub.status.replace('_', ' ')} tone={statusTone(sub.status)} />
+                        {onActFormSubmission && sub.status !== 'approved' && (
+                          <button
+                            type="button"
+                            disabled={busy || subUploading}
+                            onClick={() => void onActFormSubmission(sub.id, { decision: 'approved', reason: notes.trim() })}
+                            className="rounded-lg bg-hh-green px-3 py-1.5 text-xs font-medium text-white cursor-pointer disabled:opacity-50"
+                          >
+                            Approve service
+                          </button>
+                        )}
+                        {onActFormSubmission && (
+                          <>
+                            <button
+                              type="button"
+                              disabled={busy || subUploading}
+                              onClick={() => {
+                                setReviewingSubId(sub.id);
+                                setSubDecision('changes_requested');
+                                setSubReason('');
+                                setSubFile(null);
+                                setSubError('');
+                              }}
+                              className="rounded-lg border border-hh-line bg-hh-surface px-3 py-1.5 text-xs font-medium text-hh-ink cursor-pointer"
+                            >
+                              Request changes
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busy || subUploading}
+                              onClick={() => {
+                                setReviewingSubId(sub.id);
+                                setSubDecision('rejected');
+                                setSubReason('');
+                                setSubFile(null);
+                                setSubError('');
+                              }}
+                              className="rounded-lg bg-hh-red px-3 py-1.5 text-xs font-medium text-white cursor-pointer"
+                            >
+                              Reject
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    </div>
+
+                    {sub.reviewNotes && (
+                      <div className="rounded-lg border border-hh-red/20 bg-hh-red-tint px-3 py-2 text-hh-bad flex flex-wrap items-center justify-between gap-2">
+                        <span>Review note: {sub.reviewNotes}</span>
+                        {sub.reviewAttachmentId && (
+                          <a
+                            href={getAttachmentDownloadUrl(sub.reviewAttachmentId)}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="underline font-medium"
+                          >
+                            View attachment
+                          </a>
+                        )}
+                      </div>
+                    )}
+
+                    {reviewingSubId === sub.id && onActFormSubmission && (
+                      <div className="rounded-lg border border-hh-line bg-hh-surface p-3 space-y-2">
+                        <div className="font-semibold text-hh-ink">
+                          {subDecision === 'rejected' ? 'Reject service submission' : 'Request changes on service submission'}
+                        </div>
+                        <textarea
+                          value={subReason}
+                          onChange={e => setSubReason(e.target.value)}
+                          rows={2}
+                          placeholder="Reason visible to partner (required)"
+                          className="w-full rounded border border-hh-line bg-hh-bg px-3 py-2 text-xs text-hh-ink"
+                        />
+                        <label className="block text-[11px] text-hh-sub">
+                          Optional attachment (PDF / image)
+                          <input
+                            type="file"
+                            accept="application/pdf,image/jpeg,image/png,image/webp"
+                            onChange={e => setSubFile(e.target.files?.[0] ?? null)}
+                            className="mt-1 block w-full text-xs text-hh-ink"
+                          />
+                        </label>
+                        {subError && <div className="text-hh-bad">{subError}</div>}
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            disabled={busy || subUploading}
+                            onClick={() => {
+                              if (subReason.trim().length < 3) {
+                                setSubError('Enter a reason (at least 3 characters).');
+                                return;
+                              }
+                              setSubError('');
+                              setSubUploading(true);
+                              const run = async () => {
+                                let attachmentId: string | null = null;
+                                if (subFile) {
+                                  const uploaded = await uploadAdminAttachment(subFile);
+                                  attachmentId = uploaded.id;
+                                }
+                                await onActFormSubmission(sub.id, {
+                                  decision: subDecision,
+                                  reason: subReason.trim(),
+                                  attachmentId,
+                                });
+                                setReviewingSubId(null);
+                                setSubFile(null);
+                                setSubReason('');
+                              };
+                              void run()
+                                .catch(err => setSubError(err instanceof Error ? err.message : 'Review failed'))
+                                .finally(() => setSubUploading(false));
+                            }}
+                            className="rounded-lg bg-hh-red px-3 py-1.5 text-xs font-medium text-white cursor-pointer disabled:opacity-50"
+                          >
+                            {subUploading ? 'Submitting…' : subDecision === 'rejected' ? 'Confirm reject' : 'Send changes request'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setReviewingSubId(null)}
+                            className="rounded-lg border border-hh-line px-3 py-1.5 text-xs text-hh-sub cursor-pointer"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Answers grouped by locked schemaSnapshot phases */}
+                    <div className="grid gap-3 md:grid-cols-2">
+                      {(sub.schemaSnapshot?.phases ?? []).map(phase => (
+                        <div key={phase.id} className="rounded-lg border border-hh-line bg-hh-surface p-3 space-y-1.5">
+                          <div className="font-semibold text-hh-ink">{phase.title}</div>
+                          {(phase.fields ?? []).map(field => {
+                            const raw = sub.values?.[field.key];
+                            const docMatch = selected.documents.find(
+                              d => d.documentType === field.key || (field.sharedKey && d.documentType === field.sharedKey),
+                            );
+                            const isFile = field.type === 'file' || field.type === 'document_card';
+                            const display = Array.isArray(raw)
+                              ? raw.join(', ')
+                              : typeof raw === 'boolean'
+                                ? raw ? 'Yes' : 'No'
+                                : raw && typeof raw === 'object'
+                                  ? JSON.stringify(raw)
+                                  : raw !== undefined && raw !== null && raw !== ''
+                                    ? String(raw)
+                                    : '—';
+                            return (
+                              <div key={field.key} className="flex items-start justify-between gap-2 border-t border-hh-line/60 pt-1">
+                                <span className="text-hh-sub">{field.label}</span>
+                                {isFile && docMatch ? (
+                                  <span className="text-right space-x-2">
+                                    {docMatch.documentNumber && <span className="tabular-nums text-hh-ink">{docMatch.documentNumber}</span>}
+                                    {docMatch.expiryDate && <span className="tabular-nums text-hh-sub">exp {docMatch.expiryDate}</span>}
+                                    {docMatch.attachmentId && (
+                                      <a
+                                        href={getAttachmentDownloadUrl(docMatch.attachmentId)}
+                                        target="_blank"
+                                        rel="noreferrer"
+                                        className="text-hh-link underline font-medium"
+                                      >
+                                        File
+                                      </a>
+                                    )}
+                                  </span>
+                                ) : (
+                                  <span className="font-medium text-hh-ink text-right break-words max-w-[60%]">{isFile ? (docMatch ? 'Submitted' : '—') : display}</span>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </SectionCard>
 
           <SectionCard title="Submitted Documents & KYC" count={selected.documents.length}>
             {selected.documents.length === 0 ? (
@@ -436,6 +652,7 @@ export function PartnerFullDetailView({
 
       {/* Tab 2: Services & Catalog */}
       {tab === 'catalog' && (
+        <div key="catalog" className="hh-admin-tab-enter">
         <SectionCard title="Published Offerings & Pharmacy Stock" count={selected.offerings.length}>
           {selected.offerings.length === 0 ? (
             <p className="text-xs text-hh-sub">No catalog offerings published yet.</p>
@@ -479,11 +696,12 @@ export function PartnerFullDetailView({
             </div>
           )}
         </SectionCard>
+        </div>
       )}
 
       {/* Tab 3: Bookings */}
       {tab === 'bookings' && (
-        <div className="space-y-3">
+        <div key="bookings" className="hh-admin-tab-enter space-y-3">
           <FilterBar search={bookingSearch} onSearch={setBookingSearch} placeholder="Search ref, patient, booker, phone, item">
             <select
               value={bookingStatus}
@@ -572,7 +790,7 @@ export function PartnerFullDetailView({
 
       {/* Tab 4: Orders & Ops */}
       {tab === 'ops' && (
-        <div className="space-y-4">
+        <div key="ops" className="hh-admin-tab-enter space-y-4">
           <SectionCard
             title="Dispatch Jobs"
             count={selected.limits.jobsTotalCount}
@@ -684,7 +902,7 @@ export function PartnerFullDetailView({
 
       {/* Tab 5: Payments & Ledger */}
       {tab === 'finance' && (
-        <div className="space-y-4">
+        <div key="finance" className="hh-admin-tab-enter space-y-4">
           <SectionCard title="Payment Attempts" count={selected.payments.length}>
             {selected.payments.length === 0 ? <p className="text-xs text-hh-sub">No payment attempts recorded.</p> : (
               <div className="overflow-x-auto">
@@ -787,7 +1005,7 @@ export function PartnerFullDetailView({
 
       {/* Tab 6: Team & Reviews */}
       {tab === 'team' && (
-        <div className="space-y-4">
+        <div key="team" className="hh-admin-tab-enter space-y-4">
           <SectionCard title="Team Members & Riders" count={selected.team.length}>
             {selected.team.length === 0 ? <p className="text-xs text-hh-sub">No staff or rider memberships.</p> : (
               <div className="overflow-x-auto">
